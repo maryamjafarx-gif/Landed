@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Landed — IRCC forms</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;700&family=Red+Hat+Text:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm, exact, professional — a practitioner's working tool
+   IDEA: a case file folder with tabbed dividers, moving left to right to submission
+   PICTURE: the application catalogue on home; inside a file, the step rail plus the live working panel
+   COLOUR and TYPE: oxford blue band, white panels, magenta for what needs attention; Red Hat Display + Text
+   LAYOUT: band with title + rail, then one working column; stacks on phones */
+:root{color-scheme:light dark;--bg:light-dark(#f3f5f9,#070f26);--panel:light-dark(#fff,#0e1a3a);--ink:light-dark(#0b1530,#e8ecf6);--mute:light-dark(#56607a,#9aa6c4);--line:light-dark(#dde2ec,#22305a);--band:#0b1f4b;--acc:#e0115f;--ok:light-dark(#127a4b,#4fd39a);--warn:light-dark(#9a5b00,#ffbf5a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Red Hat Display",system-ui,sans-serif;line-height:1.1;margin:0;text-wrap:balance}
+h1{font-size:clamp(28px,4vw,40px)}h2{font-size:22px;margin-bottom:6px}h3{font-size:17px}
+a{color:inherit}
+.band{background:var(--band);color:#fff;padding:20px max(5vw,16px) 0}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;max-width:1240px;margin:0 auto}
+.top a{color:#fff;font-size:14px}.brand{font:700 15px "Red Hat Display";letter-spacing:.02em;text-decoration:none}
+.band h1{max-width:1240px;margin:14px auto 6px}.sub{max-width:1240px;margin:0 auto 16px;color:#c9d3ee;font-size:15px}
+.rail{display:flex;gap:4px;max-width:1240px;margin:0 auto;overflow-x:auto}
+.rail a{flex:1 0 auto;color:#c9d3ee;text-decoration:none;padding:12px 16px 14px;border-radius:10px 10px 0 0;background:#132b63;font-weight:600;font-size:15px;display:flex;gap:8px;align-items:center;min-height:44px}
+.rail a b{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:#0b1f4b;font-size:13px;color:#fff}
+.rail a.on{background:var(--bg);color:var(--ink)}.rail a.on b{background:var(--band)}.rail a.done b{background:var(--ok)}
+.band.home{padding-bottom:22px}
+.wrap{max-width:1240px;margin:0 auto;padding:24px max(5vw,16px) 64px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px;margin-bottom:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:12px 16px}
+label{display:block;font-size:13px;color:var(--mute);font-weight:500}
+input,select,textarea{width:100%;font:16px "Red Hat Text",sans-serif;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);min-height:44px;margin-top:4px}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button{font:600 15px "Red Hat Text",sans-serif;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button.pri{background:var(--band);color:#fff;border-color:var(--band)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) button.pri{background:#2b4fa8;border-color:#2b4fa8}}:root[data-theme=dark] button.pri{background:#2b4fa8;border-color:#2b4fa8}
+button:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.sp{justify-content:space-between}
+.mute{color:var(--mute);font-size:14px}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:99px;border:1px solid var(--line);white-space:nowrap}
+.tag.ai{border-color:var(--acc);color:var(--acc)}.tag.ok{border-color:var(--ok);color:var(--ok)}.tag.warn{border-color:var(--warn);color:var(--warn)}
+.chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px}
+.chip{flex:none;border-radius:99px;min-height:40px;padding:0 14px;font-size:14px}.chip.on{background:var(--band);color:#fff;border-color:var(--band)}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:8px}
+.card p{margin:0}.card .row{margin-top:auto}
+.cat{font-size:12px;font-weight:600;color:var(--acc)}
+.drop{border:2px dashed var(--line);border-radius:12px;padding:18px;text-align:center}
+.thumbs{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.thumb{width:150px;border:1px solid var(--line);border-radius:10px;padding:8px;font-size:13px}
+.thumb img{width:100%;height:90px;object-fit:cover;border-radius:6px;display:block;margin-bottom:6px}.thumb select{font-size:13px;min-height:36px;padding:4px}
+.field.ai input{border-color:var(--acc)}.fhead{display:flex;justify-content:space-between;gap:6px;align-items:center}
+table{width:100%;border-collapse:collapse;font-size:15px}th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:middle}th{font-size:13px;color:var(--mute);font-weight:600}
+td input,td select{margin:0;min-height:38px;padding:6px 8px;font-size:15px}
+.meter{height:8px;background:var(--line);border-radius:9px;overflow:hidden;margin:6px 0}.meter i{display:block;height:100%;background:var(--ok)}
+.issues{padding-left:18px}.issues li{margin:4px 0}.err{color:var(--acc);font-weight:600}.wrn{color:var(--warn);font-weight:600}
+canvas.pad{width:100%;height:140px;border:1px solid #ccc;border-radius:10px;background:#fff;touch-action:none;display:block;margin-top:6px}
+.doc{background:#fff;color:#111;border-radius:10px;padding:clamp(16px,4vw,36px);font:15px/1.6 Georgia,serif;max-height:560px;overflow:auto;border:1px solid var(--line)}
+.doc h3{font-family:Georgia,serif;margin:14px 0 4px}.doc img{height:56px;display:block}
+.sigbox{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:16px;margin-top:20px;border-top:1px solid #999;padding-top:12px}
+.notice{border-left:4px solid var(--acc);padding:12px 14px;background:color-mix(in srgb,var(--acc) 7%,var(--panel));border-radius:0 10px 10px 0}
+.check{display:flex;gap:10px;align-items:flex-start;font-size:15px;color:inherit;margin:8px 0}.check input{width:22px;height:22px;min-height:0;margin:2px 0 0;flex:none}
+.cols{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px}@media(max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}}
+.ptabs{display:flex;gap:8px;overflow-x:auto;margin-bottom:12px}.ptabs button{flex:none}.ptabs button.on{background:var(--band);color:#fff;border-color:var(--band)}
+.phone{max-width:380px;margin:0 auto;border:10px solid #1b1d22;border-radius:34px;padding:22px 18px;background:#fff;color:#111}
+.phone input{background:#fff;color:#111;border-color:#ccc}.phone button:not(.pri){background:#fff;color:#111;border-color:#ccc}
+.pd{border-bottom:1px solid #e3e3e3;padding:10px 0}.pd summary{cursor:pointer;font-weight:600;min-height:28px}
+.scroll{overflow-x:auto}.sample{font-size:13px;color:var(--mute)}
+.files td:last-child{white-space:nowrap}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}.rail a{padding:10px 12px;font-size:14px}}
+@media(prefers-reduced-motion:no-preference){.view{animation:in .25s ease}@keyframes in{from{opacity:0;transform:translateY(6px)}}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band" id="band"></header>
+<main class="wrap" id="main"></main>
+<script>
+{
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $=s=>document.querySelector(s);
+/* ---------- person fields ---------- */
+const PF=[['family','Family name (as on passport)','Identity'],['given','Given name(s)','Identity'],['dob','Date of birth','Identity','date'],['sex','Sex (F / M / X)','Identity'],['birthCity','City of birth','Identity'],['birthCountry','Country of birth','Identity'],['citizenship','Country of citizenship','Identity'],
+['passportNo','Passport number','Passport'],['passportCountry','Passport issuing country','Passport'],['passportIssue','Passport issue date','Passport','date'],['passportExpiry','Passport expiry date','Passport','date'],
+['marital','Marital status','Personal'],['occupation','Current occupation','Personal'],['email','Email','Contact'],['phone','Phone','Contact'],['address','Mailing address','Contact'],['residence','Country of residence','Contact']];
+const PL=Object.fromEntries(PF.map(f=>[f[0],f[1]]));
+const ID=PF.slice(0,11).map(f=>f[0]),CORE=PF.map(f=>f[0]);
+const BIO=['family','given','dob','birthCountry','marital','address','occupation'],G8=ID.concat(['marital','email','phone','address','residence']),SA=['family','given','dob','birthCity','birthCountry','address','occupation'],TRAV=['family','given','dob','passportNo'],SPON=['family','given','dob','citizenship','marital','address','phone','email','occupation'],NM=['family','given','dob'],CIT=['family','given','dob','birthCountry','address','email','phone'];
+/* ---------- application fields ---------- */
+const A={purpose:['Purpose of visit'],from:['Intended start date','date'],to:['Intended end date','date'],funds:['Funds available (CAD)','number'],uci:['UCI number (if any)'],school:['School and program'],loa:['Letter of acceptance number'],pal:['Provincial attestation letter (PAL) number'],employer:['Employer in Canada'],job:['Job title / NOC code'],lmia:['LMIA or offer-of-employment number'],status:['Current status in Canada'],statusExp:['Current status expiry','date'],grad:['Program completion date','date'],aor:['PR application acknowledgment date','date'],
+eeNo:['Express Entry profile number'],crs:['CRS score','number'],ita:['Invitation to apply date','date'],lang:['Language test and scores'],eca:['Credential assessment (ECA) reference'],prov:['Province or territory'],nom:['Provincial nomination number'],csq:['CSQ number'],endorse:['Designated organization / endorsement'],
+relStart:['Relationship start date','date'],marriage:['Marriage date (if married)','date'],income:['Sponsor or host income, last tax year (CAD)','number'],insurance:['Canadian medical insurance provider'],hc:['Main humanitarian factors'],claimDate:['Date of arrival in Canada','date'],fear:['Country feared and main reason (summary)'],removal:['Removal order or PRRA notice date','date'],g5:['Sponsoring group (Group of Five, community sponsor or SAH)'],prCard:['PR card number'],prExp:['PR card expiry','date'],days:['Days physically present in Canada, last 5 years','number']};
+/* ---------- catalogue ---------- */
+const f=(code,t,who,req,ch='pdf',w)=>({code,t,who,req,ch,w});
+const P='portal';
+const PRCORE=[f('IMM 0008','Generic Application Form for Canada','pa',G8,P),f('IMM 5669','Schedule A – Background / Declaration','adults',SA,P),f('IMM 5406','Additional Family Information','adults',BIO,P),f('IMM 5562','Supplementary Information – Your Travels','adults',TRAV,P)];
+const PRDOCS=['Passports','Police certificates (each country 6+ months)','Immigration medical exam','Digital photos','Birth certificates'];
+const CATS={visit:'Visit',study:'Study',work:'Work',pr:'Permanent residence',family:'Family sponsorship',hc:'Humanitarian',ref:'Refugee & protection',status:'Citizenship & PR status'};
+const C=[
+{id:'trv',cat:'visit',n:'Visitor visa',d:'Tourism, family visits or business trips',w:'out',deps:1,app:['purpose','from','to','funds','uci'],forms:[f('IMM 5257','Application for Temporary Resident Visa','pa',CORE),f('IMM 5645','Family Information','adults',BIO)],docs:['Passport (all stamped pages)','Photo','Proof of funds','Invitation letter or itinerary','Ties to home country (job, property, family)']},
+{id:'super',cat:'visit',n:'Super visa',d:'Parents and grandparents, stays up to 5 years at a time',w:'out',app:['from','income','insurance','uci'],forms:[f('IMM 5257','Application for Temporary Resident Visa','pa',CORE),f('IMM 5645','Family Information','adults',BIO)],docs:['Letter of invitation from child or grandchild','Host’s proof of income (notice of assessment)','Canadian medical insurance (1 year)','Proof of relationship','Immigration medical exam']},
+{id:'vr',cat:'visit',n:'Extend stay as a visitor',d:'Visitor record for people already in Canada',w:'in',deps:1,app:['status','statusExp','purpose','to','funds','uci'],forms:[f('IMM 5708','Application to Change Conditions, Extend my Stay or Remain in Canada as a Visitor','pa',CORE)],docs:['Passport','Current visa or entry stamp','Proof of funds','Reason for extension']},
+{id:'eta',cat:'visit',n:'Electronic Travel Authorization (eTA)',d:'Visa-exempt travellers flying to Canada',w:'out',app:['uci'],forms:[f('eTA','Online eTA application','pa',ID.concat(['email','occupation']),'online')],docs:['Passport','Payment card']},
+{id:'sp',cat:'study',n:'Study permit',d:'College or university studies longer than 6 months',w:'both',deps:1,app:['school','loa','pal','from','funds','uci','status','statusExp'],forms:[f('IMM 1294','Application for Study Permit Made Outside of Canada','pa',CORE,'pdf','out'),f('IMM 5709','Application to Change Conditions, Extend my Stay or Remain in Canada as a Student','pa',CORE,'pdf','in'),f('IMM 5645','Family Information','adults',BIO,'pdf','out')],docs:['Letter of acceptance','Provincial attestation letter','Proof of funds','Study plan','Passport','Photo']},
+{id:'wp',cat:'work',n:'Employer-specific work permit',d:'Job offer with LMIA or LMIA-exempt offer',w:'both',deps:1,app:['employer','job','lmia','from','uci','status','statusExp'],forms:[f('IMM 1295','Application for Work Permit Made Outside of Canada','pa',CORE,'pdf','out'),f('IMM 5710','Application to Change Conditions, Extend my Stay or Remain in Canada as a Worker','pa',CORE,'pdf','in'),f('IMM 5645','Family Information','adults',BIO,'pdf','out')],docs:['Job offer letter','LMIA or offer of employment number','Proof of qualifications','Resume','Passport']},
+{id:'pgwp',cat:'work',n:'Post-graduation work permit',d:'Open work permit after graduating in Canada',w:'in',app:['school','grad','status','statusExp','uci'],forms:[f('IMM 5710','Application to Change Conditions, Extend my Stay or Remain in Canada as a Worker','pa',CORE)],docs:['Program completion letter','Final transcript','Current study permit','Passport']},
+{id:'sowp',cat:'work',n:'Spousal open work permit',d:'Spouse or partner of a student or worker',w:'both',app:['status','statusExp','relStart','marriage','uci'],forms:[f('IMM 1295','Application for Work Permit Made Outside of Canada','pa',CORE,'pdf','out'),f('IMM 5710','Application to Change Conditions, Extend my Stay or Remain in Canada as a Worker','pa',CORE,'pdf','in'),f('IMM 5645','Family Information','adults',BIO,'pdf','out')],docs:['Marriage certificate or proof of common-law','Spouse’s study or work permit','Spouse’s job letter or enrolment proof']},
+{id:'bowp',cat:'work',n:'Bridging open work permit',d:'Keep working while a PR application is processed',w:'in',app:['aor','status','statusExp','employer','uci'],forms:[f('IMM 5710','Application to Change Conditions, Extend my Stay or Remain in Canada as a Worker','pa',CORE)],docs:['PR acknowledgment of receipt','Current work permit','Pay stubs']},
+{id:'iec',cat:'work',n:'International Experience Canada',d:'Working holiday, young professionals, co-op',w:'out',app:['uci'],forms:[f('IEC','Online IEC profile and work permit application','pa',CORE,'online')],docs:['Police certificates','Medical insurance for full stay','Resume','Passport']},
+{id:'ee',cat:'pr',n:'Express Entry',d:'Federal skilled worker, Canadian experience, skilled trades',w:'both',deps:1,app:['eeNo','crs','ita','lang','eca','job','status','statusExp'],forms:PRCORE,docs:['Language test results','Credential assessment (ECA)','Reference letters for work experience','Proof of funds (unless exempt)'].concat(PRDOCS)},
+{id:'pnp',cat:'pr',n:'Provincial nominee (paper-based)',d:'After a province nominates outside Express Entry',w:'both',deps:1,app:['prov','nom','lang','job'],forms:PRCORE.concat([f('Schedule 4','Economic Classes – Provincial Nominees','pa',NM,P)]),docs:['Provincial nomination certificate','Language test results','Job offer (if required)'].concat(PRDOCS)},
+{id:'qsw',cat:'pr',n:'Québec skilled worker',d:'After receiving a CSQ from Québec',w:'both',deps:1,app:['csq','lang'],forms:PRCORE.concat([f('Schedule 5','Declaration of Intent to Reside in Québec','pa',NM,P)]),docs:['Certificat de sélection du Québec (CSQ)'].concat(PRDOCS)},
+{id:'aip',cat:'pr',n:'Atlantic Immigration Program',d:'Job offer from a designated Atlantic employer',w:'both',deps:1,app:['prov','endorse','employer','job','lang'],forms:PRCORE,docs:['Provincial endorsement letter','Job offer','Language test results','Credential assessment (ECA)'].concat(PRDOCS)},
+{id:'suv',cat:'pr',n:'Start-up visa',d:'Entrepreneurs backed by a designated organization',w:'both',deps:1,app:['endorse','lang','funds'],forms:PRCORE,docs:['Letter of support from designated organization','Language test results','Proof of settlement funds'].concat(PRDOCS)},
+{id:'spouse',cat:'family',n:'Spouse or common-law partner sponsorship',d:'Inside Canada uses the in-Canada class; outside uses the family class',w:'both',deps:1,roles:['sp','pa'],app:['relStart','marriage','status','statusExp'],forms:[f('IMM 1344','Application to Sponsor, Sponsorship Agreement and Undertaking','sp',SPON,P),f('IMM 5532','Relationship Information and Sponsorship Evaluation','sp+pa',BIO,P)].concat(PRCORE),docs:['Marriage certificate or proof of common-law','Relationship photos','Proof of ongoing contact','Sponsor’s proof of status in Canada'].concat(PRDOCS)},
+{id:'child',cat:'family',n:'Dependent child sponsorship',d:'Biological or adopted child under 22',w:'out',roles:['sp','pa'],app:[],forms:[f('IMM 1344','Application to Sponsor, Sponsorship Agreement and Undertaking','sp',SPON,P)].concat(PRCORE),docs:['Birth certificate naming the parents','Custody or consent documents','Sponsor’s proof of status in Canada'].concat(PRDOCS)},
+{id:'pgp',cat:'family',n:'Parents and grandparents sponsorship',d:'By invitation only, with income requirement',w:'out',deps:1,roles:['sp','pa'],app:['ita','income'],forms:[f('IMM 1344','Application to Sponsor, Sponsorship Agreement and Undertaking','sp',SPON,P),f('IMM 5768','Financial Evaluation for Parents and Grandparents Sponsorship','sp',SPON,P)].concat(PRCORE),docs:['Invitation to apply','Notices of assessment (3 tax years)','Proof of relationship (birth certificates)','Sponsor’s proof of status in Canada'].concat(PRDOCS)},
+{id:'hc',cat:'hc',n:'Humanitarian and compassionate',d:'PR on H&C grounds from inside Canada',w:'in',deps:1,app:['hc','status','statusExp'],forms:[f('IMM 5283','Humanitarian and Compassionate Considerations','pa',NM,P)].concat(PRCORE),docs:['Evidence of establishment in Canada','Best interests of any children','Evidence of hardship if returned'].concat(PRDOCS)},
+{id:'rc',cat:'ref',n:'Refugee claim inside Canada',d:'Asylum claim started online in the IRCC portal',w:'in',deps:1,app:['claimDate','fear','status','statusExp','uci'],forms:[f('IRCC portal','Online refugee claim (questions and documents)','pa',G8,'online'),f('Basis of Claim','Basis of Claim information – one per family member','everyone',NM,P),f('IRB counsel','Counsel contact information for the IRB','pa',NM)],docs:['Passport and identity documents','Evidence supporting the claim','Country condition reports','Translations of non-English or French documents','Explanation of any problems using the portal'],irb:1},
+{id:'prra',cat:'ref',n:'Pre-removal risk assessment',d:'Risk review before removal from Canada',w:'in',deps:1,app:['removal','fear','uci'],forms:[f('IMM 5508','Application for a Pre-Removal Risk Assessment','pa',CORE)],docs:['PRRA notification','New evidence of risk','Identity documents','Written submissions']},
+{id:'psr',cat:'ref',n:'Private refugee sponsorship',d:'Groups sponsoring refugees abroad — intake may be paused or capped',w:'out',deps:1,roles:['sp','pa'],app:['g5','fear'],forms:[f('IMM 5373','Sponsorship Undertaking and Settlement Plan','sp',SPON),f('IMM 6000','Generic Application Form for Convention Refugees Abroad','pa',G8),f('IMM 0008 Sch 2','Schedule 2 – Refugees Outside Canada','adults',NM)],docs:['Proof of refugee status (UNHCR or state) if required','Sponsors’ proof of funds and settlement plan','Identity documents','Police certificates and medical exam (later stage)']},
+{id:'cit',cat:'status',n:'Canadian citizenship (adult)',d:'Grant of citizenship for permanent residents 18+',w:'in',app:['prCard','days','lang','uci'],forms:[f('CIT 0002','Application for Canadian Citizenship – Adults','pa',CIT,'online')],docs:['PR card or COPR','Travel history for 5 years','Language proof (ages 18–54)','Income tax filings (3 years)','Photos']},
+{id:'cert',cat:'status',n:'Citizenship certificate (proof)',d:'For people born to Canadian parents abroad',w:'both',app:['uci'],forms:[f('CIT 0001','Application for a Citizenship Certificate (Proof of Citizenship)','pa',CIT)],docs:['Birth certificate naming parents','Parent’s proof of Canadian citizenship','Photos']},
+{id:'prc',cat:'status',n:'PR card renewal',d:'Renew or replace a permanent resident card',w:'in',app:['prCard','prExp','days'],forms:[f('IMM 5444','Application for a Permanent Resident Card','pa',CIT)],docs:['Current PR card','Photos','Proof of residency obligation']},
+{id:'prtd',cat:'status',n:'PR travel document',d:'Return to Canada as a PR without a valid card',w:'out',app:['prCard','days'],forms:[f('IMM 5524','Application for a Permanent Resident Travel Document','pa',CIT)],docs:['Copy of PR card or COPR','Proof of meeting residency obligation','Photos']},
+{id:'restore',cat:'status',n:'Restoration of temporary status',d:'Within 90 days of losing visitor, student or worker status',w:'in',app:['status','statusExp','uci'],forms:[f('IMM 5708 / 5709 / 5710','Change conditions form with restoration requested','pa',CORE)],docs:['Expired permit','Explanation of what happened','Proof of funds']}];
+const CT=Object.fromEntries(C.map(t=>[t.id,t]));
+const ROLES=['RCIC (Class L2)','RCIC-IRB (Class L3)','Lawyer (provincial law society)','Québec notary','Ontario paralegal (LSO)','Unpaid representative'];
+const IRBOK=r=>!/^RCIC \(/.test(r)&&r!=='RCIC';
+const ROLE={pa:'Principal applicant',sp:'Sponsor',dep:'Family member'};
+const REL=['Spouse or partner','Child','Other dependant'];
+/* ---------- state ---------- */
+const uid=()=>Math.random().toString(36).slice(2,9);
+let S;try{S=JSON.parse(localStorage.getItem('landed3'))}catch(e){}
+S=S||{rep:{role:'RCIC (Class L2)',name:'',lic:'',firm:'',addr:'',phone:'',email:'',sig:''},files:[],cur:null};
+if(S.rep.role==='RCIC')S.rep.role='RCIC (Class L2)';
+const save=()=>{try{localStorage.setItem('landed3',JSON.stringify(S))}catch(e){}};
+const F=()=>S.files.find(x=>x.id===S.cur);
+const T=()=>CT[F().type];
+const newPerson=(role,rel)=>({id:uid(),role,rel:rel||'',c:{},travel:[],sig:'',req:{}});
+function newFile(type,where){const t=CT[type];const x={id:uid(),type,where,created:new Date().toISOString(),people:(t.roles||['pa']).map(r=>newPerson(r)),app:{},fee:'',sched:'50% on signing, 50% before submission',disb:'IRCC fees paid by the client directly',docs:{},disc:false,log:[],rs:{}};S.files.unshift(x);S.cur=x.id;log('File opened: '+t.n+' ('+whereTxt(where)+')');save();return x}
+const whereTxt=w=>w==='in'?'inside Canada':'outside Canada';
+const log=m=>{const x=F();if(x){x.log.unshift({t:new Date().toISOString(),m});save()}};
+const pv=(p,k)=>p.c[k]?.v||'';
+const av=k=>F().app[k]?.v||'';
+const pname=p=>`${pv(p,'given')} ${pv(p,'family')}`.trim()||(p.role==='dep'?(p.rel||'Family member'):ROLE[p.role]);
+const age=p=>pv(p,'dob')?(Date.now()-new Date(pv(p,'dob')))/3.156e10:null;
+const adult=p=>{const a=age(p);return a==null?p.role!=='dep'||p.rel==='Spouse or partner':a>=18};
+const contact=()=>F().people.find(p=>p.role==='sp')||F().people[0];
+const REP={code:'IMM 5476',t:'Use of a Representative',req:NM,ch:'pdf'};
+const AGR={code:'Service agreement',t:'Client–representative service agreement',req:['family','given','email','phone','address'],ch:'pdf',agr:1};
+function formsFor(p){const x=F(),t=T();const out=t.forms.filter(fm=>(!fm.w||fm.w===x.where)&&(fm.who==='pa'?p.role==='pa':fm.who==='sp'?p.role==='sp':fm.who==='sp+pa'?p.role!=='dep':fm.who==='everyone'?true:adult(p)&&p.role!=='sp'));if(adult(p))out.push(REP);if(p===contact())out.push(AGR);return out}
+const esign=p=>formsFor(p).filter(fm=>fm.ch==='pdf');
+const missing=(p,req)=>req.filter(k=>!pv(p,k));
+const repMissing=()=>['name','lic','firm','addr','phone','email'].filter(k=>!S.rep[k]);
+/* ---------- validation ---------- */
+function issues(){
+ const x=F(),t=T(),out=[],now=new Date(),D=s=>s?new Date(s):null;
+ for(const p of x.people){const n=pname(p),exp=D(pv(p,'passportExpiry'));
+  if(exp){const m=(exp-now)/2.63e9;if(m<0)out.push(['err',`${n}: passport has expired.`]);else if(m<6)out.push(['wrn',`${n}: passport expires in under 6 months.`]);const to=D(av('to'));if(to&&exp<to)out.push(['err',`${n}: passport expires before the intended end date.`])}
+  const dob=D(pv(p,'dob'));if(dob&&dob>now)out.push(['err',`${n}: date of birth is in the future.`]);
+  if(p.role!=='dep'&&age(p)!=null&&age(p)<18)out.push(['wrn',`${n} is under 18 — a parent or guardian signs.`]);
+  if(p.role==='sp'&&age(p)!=null&&age(p)<18)out.push(['err',`${n}: sponsors must be at least 18.`]);
+  for(const k of ['family','given'])if(pv(p,k)&&/[^A-Za-zÀ-ÿ' \-]/.test(pv(p,k)))out.push(['wrn',`${n}: ${PL[k].toLowerCase()} has unusual characters.`]);
+  p.travel.forEach((r,i)=>{if(r.date&&D(r.date)>now)out.push(['err',`${n}: travel row ${i+1} is in the future.`]);if(r.dir==='unknown')out.push(['wrn',`${n}: travel row ${i+1} needs entry or exit.`])})}
+ if(D(av('from'))&&D(av('to'))&&D(av('to'))<D(av('from')))out.push(['err','Intended end date is before the start date.']);
+ const se=D(av('statusExp'));if(t.app.includes('statusExp')&&x.where==='in'&&se){const dd=(now-se)/864e5;if(dd>90)out.push(['err','Status expired more than 90 days ago — restoration is no longer available.']);else if(dd>0)out.push(['err',`Status expired ${Math.ceil(dd)} days ago — apply for restoration within 90 days.`]);else if(dd>-30)out.push(['wrn','Status expires within 30 days — file before it expires to keep maintained status.'])}
+ if(av('ita')&&['ee','pgp'].includes(t.id)){const left=Math.ceil((D(av('ita')).getTime()+60*864e5-now)/864e5);out.push([left<10?'err':'wrn',left<0?'The 60-day deadline after the invitation has passed.':`${left} days left of the 60-day deadline after the invitation.`])}
+ if(t.id==='cit'&&av('days')&&+av('days')<1095)out.push(['err',`Physical presence is ${av('days')} days — citizenship needs at least 1,095 in the last 5 years.`]);
+ if(['prc','prtd'].includes(t.id)&&av('days')&&+av('days')<730)out.push(['err',`Physical presence is ${av('days')} days — the PR residency obligation is 730 days in 5 years.`]);
+ if(t.id==='sp'&&x.where==='out'&&!av('pal'))out.push(['wrn','Most study permit applicants need a provincial attestation letter — confirm if exempt.']);
+ if(t.irb&&x.stage==='irb'&&!IRBOK(S.rep.role)&&!x.transfer)out.push(['err','This claim is with the IRB. Your licence class can’t represent the client there — transfer the file or bring in an authorized representative.']);
+ if(S.rep.role.startsWith('RCIC')&&S.rep.lic&&!/^R\d{6}$/i.test(S.rep.lic.trim()))out.push(['wrn','CICC licence numbers usually look like R123456.']);
+ const un=unverified();if(un)out.push(['wrn',`${un} AI-read value${un>1?'s are':' is'} not yet verified.`]);
+ return out}
+const unverified=()=>{const x=F();let n=Object.values(x.app).filter(c=>!c.ok).length;for(const p of x.people)n+=Object.values(p.c).filter(c=>!c.ok).length+p.travel.filter(r=>!r.ok).length;return n};
+/* ---------- home ---------- */
+let filt={cat:'all',where:'all',q:''};
+function vHome(){
+ const list=C.filter(t=>(filt.cat==='all'||t.cat===filt.cat)&&(filt.where==='all'||t.w==='both'||t.w===filt.where)&&(t.n+' '+t.d+' '+t.forms.map(x=>x.code).join(' ')).toLowerCase().includes(filt.q.toLowerCase()));
+ return `${S.files.length?`<div class="panel"><div class="row sp"><h2>Client files</h2></div><table class="stack files"><thead><tr><th>Client</th><th>Application</th><th>Status</th><th></th></tr></thead><tbody>${S.files.map(x=>{const t=CT[x.type],pa=x.people.find(p=>p.role!=='sp')||x.people[0],sp=x.people.find(p=>p.role==='sp');return `<tr><td><b>${esc(nameOf(pa))}</b>${sp?`<br><span class="mute">Sponsor: ${esc(nameOf(sp))}</span>`:''}</td><td>${esc(t.n)} · ${whereTxt(x.where)}</td><td>${esc(stageOf(x))}</td><td><button data-open="${x.id}">Open</button> <button data-del="${x.id}" aria-label="Delete file">Delete</button></td></tr>`}).join('')}</tbody></table></div>`:''}
+<div class="panel"><div class="row sp"><h2>Start a new application</h2><button id="sample">Open a sample file</button></div>
+<input id="q" type="search" placeholder="Search: spousal, PGWP, IMM 5710…" value="${esc(filt.q)}" aria-label="Search applications" style="margin:8px 0 12px">
+<div class="chips" role="group" aria-label="Category">${[['all','All']].concat(Object.entries(CATS)).map(([k,l])=>`<button class="chip ${filt.cat===k?'on':''}" data-cat="${k}">${l}</button>`).join('')}</div>
+<div class="chips" role="group" aria-label="Where" style="margin-top:8px">${[['all','Inside or outside'],['in','Inside Canada (inland)'],['out','Outside Canada (outland)']].map(([k,l])=>`<button class="chip ${filt.where===k?'on':''}" data-where="${k}">${l}</button>`).join('')}</div></div>
+<div class="cards">${list.map(t=>`<div class="card"><span class="cat">${CATS[t.cat]}</span><h3>${esc(t.n)}</h3><p class="mute">${esc(t.d)}</p><p class="mute">${[...new Set(t.forms.map(x=>x.code))].map(esc).join(' · ')}</p><div class="row">${(t.w==='both'?['in','out']:[t.w]).filter(w=>filt.where==='all'||filt.where===w).map(w=>`<button class="${t.w==='both'?'':'pri'}" data-new="${t.id}" data-w="${w}">${t.w==='both'?(w==='in'?'Inside Canada':'Outside Canada'):'Start · '+whereTxt(w)}</button>`).join('')}</div></div>`).join('')||'<p class="mute">No application matches.</p>'}</div>
+<p class="sample" style="margin-top:14px">Form numbers and submission channels change often. Landed would keep this catalogue in sync with IRCC; check current instructions for each file.</p>`}
+const nameOf=p=>`${p.c.given?.v||''} ${p.c.family?.v||''}`.trim()||ROLE[p.role];
+const stageOf=x=>x.exported?'Exported':x.people.some(p=>p.req?.status==='signed')?'Signing':x.people.some(p=>p.req?.status==='sent')?'Out for signature':'Drafting';
+/* ---------- file views ---------- */
+let pi=0;const files=[];let sample=null,imgOK=false;
+function vIntake(){
+ const x=F(),t=T(),p=x.people[pi]||x.people[0],groups=[...new Set(PF.map(q=>q[2]))],mine=files.filter(q=>q.pid===p.id);
+ return `<div class="ptabs">${x.people.map((q,i)=>`<button class="${q===p?'on':''}" data-pi="${i}">${esc(pname(q))}<br><span style="font-size:12px;font-weight:500">${q.role==='dep'?esc(q.rel||'Family member'):ROLE[q.role]}</span></button>`).join('')}${t.deps?`<button id="addP">+ Add family member</button>`:''}</div>
+${p.role==='dep'?`<div class="panel row sp"><label style="flex:1">Relationship to principal applicant<select id="rel">${REL.map(r=>`<option ${p.rel===r?'selected':''}>${r}</option>`).join('')}</select></label><button id="rmP">Remove this person</button></div>`:''}
+<div class="panel"><h2>Documents for ${esc(pname(p))}</h2><p class="mute">Upload photos of passports, stamps, certificates, test results. AI reads them into the fields below for you to check.</p>
+<div class="drop"><input type="file" id="up" accept="image/jpeg,image/png,image/webp" multiple aria-label="Upload document photos"><p class="mute" id="aiNote">${sample&&imgOK?'AI reading is on. You will be asked once to allow it.':'AI reading is not available in this view — type values below, or open this page in Claude.'}</p></div>
+<div class="thumbs">${mine.map(q=>`<div class="thumb"><img src="${q.url}" alt=""><select data-ft="${files.indexOf(q)}" aria-label="Document type">${['Passport bio page','Passport stamps','National ID','Birth certificate','Marriage certificate','Language test result','Tax assessment','Letter of acceptance','Job offer','PR card','Other'].map(o=>`<option ${q.type===o?'selected':''}>${o}</option>`).join('')}</select><div style="margin-top:4px">${esc(q.status)}</div></div>`).join('')}</div>
+${mine.length?`<div class="row" style="margin-top:12px"><button class="pri" id="extract" ${sample&&imgOK?'':'disabled'}>Read ${mine.length} document${mine.length>1?'s':''}</button><span class="mute" id="exNote"></span></div>`:''}</div>
+<div class="panel"><h2>${esc(pname(p))} · personal details</h2><p class="mute">Pink outline = read by AI, not yet verified. Typed values count as verified.</p>
+${groups.map(g=>`<h3 style="margin:16px 0 8px">${g}</h3><div class="grid">${PF.filter(q=>q[2]===g).map(([k,l,,ty])=>fieldHTML('p',k,l,ty,p.c[k])).join('')}</div>`).join('')}</div>
+<div class="panel"><div class="row sp"><h2>Travel history</h2><button id="addT">Add entry</button></div><p class="mute">Filled from passport stamps; used for travel and background questions.</p>
+${p.travel.length?`<table class="stack"><thead><tr><th>Date</th><th>Country</th><th>Entry / exit</th><th>Port</th><th>Source</th><th></th></tr></thead><tbody>${p.travel.map((r,i)=>`<tr><td><input type="date" data-t="${i}" data-k="date" value="${esc(r.date)}" aria-label="Date"></td><td><input data-t="${i}" data-k="country" value="${esc(r.country)}" aria-label="Country"></td><td><select data-t="${i}" data-k="dir" aria-label="Direction">${['entry','exit','unknown'].map(o=>`<option ${r.dir===o?'selected':''}>${o}</option>`).join('')}</select></td><td><input data-t="${i}" data-k="port" value="${esc(r.port)}" aria-label="Port"></td><td>${r.ok?'<span class="tag ok">verified</span>':`<button data-tok="${i}">Verify</button>`}</td><td><button data-tdel="${i}">Remove</button></td></tr>`).join('')}</tbody></table>`:'<p class="mute">No travel entries yet.</p>'}</div>
+${t.app.length?`<div class="panel"><h2>Application details</h2><p class="mute">Shared by everyone in this file.</p><div class="grid">${t.app.filter(k=>!(['status','statusExp'].includes(k)&&x.where==='out')).map(k=>fieldHTML('a',k,A[k][0],A[k][1],x.app[k])).join('')}</div></div>`:''}`}
+function fieldHTML(sc,k,l,ty,c){const ai=c&&!c.ok;return `<div class="field ${ai?'ai':''}"><div class="fhead"><label for="${sc}-${k}">${esc(l)}</label>${c&&c.src!=='typed'?`<span class="tag ${c.ok?'ok':'ai'}">${c.ok?'verified':'AI'}</span>`:''}</div><input id="${sc}-${k}" data-${sc}="${k}" type="${ty||'text'}" value="${esc(c?.v||'')}"></div>`}
+function vForms(){
+ const x=F(),t=T(),iss=issues(),appMiss=t.app.filter(k=>!(['status','statusExp'].includes(k)&&x.where==='out')&&!['uci','marriage'].includes(k)&&!av(k));
+ return `<div class="cols"><div>${x.people.map(p=>`<div class="panel"><h2>${esc(pname(p))}</h2><p class="mute">${p.role==='dep'?esc(p.rel):ROLE[p.role]}${adult(p)?'':' · under 18'}</p>${formsFor(p).map(fm=>{const m=missing(p,fm.req),pc=Math.round(100*(fm.req.length-m.length)/fm.req.length);return `<div style="margin-top:14px"><div class="row sp"><h3>${esc(fm.code)} · ${esc(fm.t)}</h3><span class="tag ${pc===100?'ok':'warn'}">${pc}%</span></div><div class="meter"><i style="width:${pc}%"></i></div><p class="mute" style="margin:0">${fm.ch==='portal'?'IRCC portal web form — Landed gives you a fill sheet; the applicant signs by typing their name in the portal.':fm.ch==='online'?'Online application — Landed gives you a fill sheet.':'PDF — signed through Landed’s email signing.'}${m.length?' Missing: '+m.map(k=>esc(PL[k])).join(', ')+'.':''}</p></div>`}).join('')}</div>`).join('')}</div>
+<div>${t.irb?stagePanel():''}<div class="panel"><h2>Validation</h2>${iss.length?`<ul class="issues">${iss.map(([c,m])=>`<li><span class="${c}">${c==='err'?'Error':'Check'}</span> ${esc(m)}</li>`).join('')}</ul>`:'<p><span class="tag ok">No issues found</span></p>'}${appMiss.length?`<p class="mute">Application details missing: ${appMiss.map(k=>esc(A[k][0])).join(', ')}.</p>`:''}<p class="mute">Checks catch common mistakes. They don’t replace your review.</p></div>
+<div class="panel"><h2>Supporting documents</h2>${t.docs.map(d=>`<label class="check"><input type="checkbox" data-doc="${esc(d)}" ${x.docs[d]?'checked':''}><span>${esc(d)}</span></label>`).join('')}<p class="mute">${t.docs.filter(d=>x.docs[d]).length} of ${t.docs.length} collected</p></div></div></div>`}
+function stagePanel(){const x=F(),ok=IRBOK(S.rep.role),irb=x.stage==='irb';
+ return `<div class="panel ${irb&&!ok&&!x.transfer?'notice':''}"><h2>Claim stage</h2>
+<div class="row" style="margin:8px 0"><span class="tag ${irb?'':'ok'}">1 · IRCC stage</span><span class="tag ${irb?'warn':''}">2 · Referred to the IRB</span></div>
+${!irb?`<p class="mute">You’re preparing the online claim for IRCC. ${ok?'Your licence also covers the IRB hearing stage.':`As an ${esc(S.rep.role)}, you can prepare and submit this stage. The hearing stage needs an RCIC-IRB, a lawyer or another authorized representative.`}</p><button id="toIrb">Mark as referred to the IRB</button>`:
+ok?`<p class="mute">The claim is with the IRB. Your licence (${esc(S.rep.role)}) lets you continue representing the client.</p><button id="toIrcc">Back to IRCC stage</button>`:
+x.transfer?`<p>Representation before the IRB transferred to <b>${esc(x.transfer)}</b>. Landed keeps the file history; share the package with them.</p><button id="toIrcc">Back to IRCC stage</button>`:
+`<p>As an ${esc(S.rep.role)}, you can’t represent this client before the IRB. Transfer the file or bring in an authorized representative, and tell the client in writing.</p><label>Authorized representative taking over<input id="xfer" placeholder="Name, licence class and number"></label><div class="row" style="margin-top:8px"><button class="pri" id="doXfer">Record transfer</button><button id="toIrcc">Back to IRCC stage</button></div>`}</div>`}
+function vAgreement(){
+ const x=F(),t=T(),r=S.rep,c=contact(),n=pname(c),rs=x.rs[c.id+':'+AGR.code];
+ return `<div class="cols"><div class="panel"><h2>Service agreement</h2><p class="mute">Built from the file. Check it against section 24 of the CICC Code of Professional Conduct (or your law society’s rules).</p>
+<label>Fee (CAD, before tax)<input id="fee" value="${esc(x.fee)}" inputmode="decimal"></label><label style="margin-top:10px">Payment schedule<input id="sched" value="${esc(x.sched)}"></label><label style="margin-top:10px">Disbursements<input id="disb" value="${esc(x.disb)}"></label></div>
+<div class="doc"><h3 style="margin-top:0">Service Agreement</h3>
+<p><b>Representative:</b> ${esc(r.name||'—')}, ${esc(r.role)}, licence ${esc(r.lic||'—')}, ${esc(r.firm||'—')}, ${esc(r.addr||'—')}, ${esc(r.phone||'—')}, ${esc(r.email||'—')}.</p>
+<p><b>Client:</b> ${esc(n)}, born ${esc(pv(c,'dob')||'—')}, ${esc(pv(c,'address')||'—')}, ${esc(pv(c,'email')||'—')}, ${esc(pv(c,'phone')||'—')}.${x.people.length>1?` Also covering: ${x.people.filter(p=>p!==c).map(p=>esc(pname(p))).join(', ')}.`:''}</p>
+<h3>1. Services</h3><p>Preparation and submission of: ${esc(t.n)} (${whereTxt(x.where)}), including ${[...new Set(x.people.flatMap(p=>formsFor(p).filter(q=>!q.agr).map(q=>q.code)))].map(esc).join(', ')}, and correspondence with IRCC on this file.</p>
+<h3>2. Fees and payment</h3><p>Professional fee: CAD ${esc(x.fee||'—')} plus applicable taxes. Schedule: ${esc(x.sched)}. Disbursements: ${esc(x.disb)}.</p>
+<h3>3. Client responsibilities</h3><p>The client will provide complete, truthful information and documents and review every form before it is signed. Misrepresentation can lead to refusal and a five-year ban.</p>
+<h3>4. No guarantee</h3><p>The decision rests with IRCC. No outcome or processing time is guaranteed.</p>
+<h3>5. Confidentiality</h3><p>Client information is kept confidential, used only for this file and stored securely.</p>
+<h3>6. Termination and complaints</h3><p>Either party may end this agreement in writing. Unearned fees will be refunded. Complaints may be made to the representative’s regulator.</p>
+<div class="sigbox"><div>${c.sig&&c.req?.status==='signed'?`<img src="${c.sig}" alt="Client signature">`:'<div style="height:56px"></div>'}Client: ${esc(n)}</div><div>${r.sig&&rs?`<img src="${r.sig}" alt="Representative signature">`:'<div style="height:56px"></div>'}Representative: ${esc(r.name||'—')}</div></div></div></div>`}
+let sel=0;
+function vSign(){
+ const x=F(),ad=x.people.filter(adult),p=ad[sel]||ad[0],portal=[...new Set(x.people.flatMap(q=>formsFor(q).filter(fm=>fm.ch==='portal').map(fm=>fm.code)))];
+ const repDocs=x.people.flatMap(q=>formsFor(q).filter(fm=>fm.code===REP.code||fm.agr).map(fm=>[q,fm])),repDone=repDocs.every(([q,fm])=>x.rs[q.id+':'+fm.code]);
+ return `<div class="cols"><div><div class="panel"><h2>Client signatures</h2><p class="mute">Each adult gets one email. They read everything on one page, sign once and tap agree. No account, no download.</p>
+<table class="stack"><thead><tr><th>Person</th><th>Signs in Landed</th><th>Status</th><th></th></tr></thead><tbody>${ad.map((q,i)=>{const R=q.req||{};return `<tr><td><b>${esc(pname(q))}</b><br><span class="mute">${esc(pv(q,'email')||'no email yet')}</span></td><td>${esign(q).map(fm=>esc(fm.code)).join(', ')}</td><td><span class="tag ${R.status==='signed'?'ok':R.status==='sent'?'warn':''}">${R.status==='signed'?'Signed':R.status==='sent'?'Waiting'+(R.rem?` · ${R.rem} reminder${R.rem>1?'s':''}`:''):'Not sent'}</span></td><td>${R.status==='signed'?`<button data-reset="${i}">Re-request</button>`:R.status==='sent'?`<button data-view="${i}">Preview</button> <button data-remind="${i}">Remind</button>`:`<button class="pri" data-send="${i}" ${pv(q,'email')?'':'disabled'}>Send</button>`}</td></tr>`}).join('')}</tbody></table>
+${ad.some(q=>!pv(q,'email'))?'<p class="mute">Add an email in Intake to send a signing link.</p>':''}
+<p class="mute">Email language: <select id="lang" style="width:auto;display:inline-block;min-height:36px;padding:4px 8px">${['English','Français','Türkçe','فارسی','हिन्दी','Español','中文','العربية','Português'].map(o=>`<option ${x.lang===o?'selected':''}>${o}</option>`).join('')}</select></p></div>
+${portal.length?`<div class="panel notice"><h3>Signed in the IRCC portal</h3><p>${portal.map(esc).join(', ')} are web forms. IRCC asks each applicant to sign them by typing their name in the portal. Landed’s email includes a short guide in the client’s language so they know what to expect.</p></div>`:''}
+<div class="panel"><h2>Your signature</h2>${S.rep.sig?(repDone?`<p><span class="tag ok">Signed</span> ${repDocs.length} document${repDocs.length>1?'s':''}.</p>`:`<p class="mute">Goes on ${repDocs.map(([q,fm])=>esc(fm.code)+' ('+esc(pname(q))+')').join(', ')}.</p><button class="pri" id="repSign">Sign as representative</button>`):'<p class="mute">Add your signature in your <a href="#profile">profile</a> first.</p>'}</div>
+<div class="panel"><h2>Audit trail</h2>${x.log.length?`<ul class="mute issues">${x.log.slice(0,30).map(l=>`<li>${esc(new Date(l.t).toLocaleString())} — ${esc(l.m)}</li>`).join('')}</ul>`:'<p class="mute">Nothing logged yet.</p>'}</div></div>
+<div>${p&&p.req?.status==='sent'?phone(p):`<div class="panel"><h3>How it works</h3><ol style="padding-left:20px"><li>Press <b>Send</b> for each adult.</li><li>They get one email with a link, in their language.</li><li>They read their documents on one page, sign once and tap agree.</li><li>The signature goes on each of their documents, and a signed copy goes to both of you with a record of who signed and when.</li></ol><p class="mute">Export stays locked until everyone has signed.</p></div>`}</div></div>`}
+function phone(p){const ds=esign(p);return `<p class="mute" style="text-align:center">What ${esc(pname(p))} sees after tapping the email link<br><span class="sample">Prototype: no real email is sent. Sign here to try it.</span></p>
+<div class="phone"><p style="font-size:13px;color:#555;margin:0">${esc(S.rep.firm||'Your representative')}</p><h3 style="margin:4px 0 10px">${esc(S.rep.name||'Your representative')} sent you ${ds.length} document${ds.length>1?'s':''} to sign</h3>
+${ds.map(fm=>`<details class="pd"><summary>${esc(fm.code)} · ${esc(fm.t)}</summary><div style="font-size:14px;padding:6px 0">${fm.req.slice(0,8).map(k=>`${esc(PL[k])}: <b>${esc(pv(p,k)||'—')}</b>`).join('<br>')}${fm.agr?`<br>Fee: <b>CAD ${esc(F().fee||'—')}</b> · ${esc(F().sched)}`:''}</div></details>`).join('')}
+<label style="color:#555;margin-top:12px">Type your full name<input id="cName"></label><label style="color:#555;margin-top:10px">Draw your signature</label><canvas class="pad" id="pad-client" aria-label="Signature pad"></canvas><button data-clear="client" style="margin-top:6px">Clear</button>
+<label class="check" style="color:#111"><input type="checkbox" id="cAgree"><span>I have read these documents, the information is true, and I agree to sign them electronically.</span></label>
+<button class="pri" id="clientSign" data-pid="${p.id}" style="width:100%">I agree and sign</button><p id="cErr" style="color:#c0003f;font-size:14px;margin:6px 0 0"></p></div>`}
+function vReview(){
+ const x=F(),t=T(),iss=issues(),errs=iss.filter(i=>i[0]==='err').length,unv=unverified();
+ const ad=x.people.filter(adult),uns=ad.filter(p=>p.req?.status!=='signed').map(pname);
+ const repDone=x.people.flatMap(q=>formsFor(q).filter(fm=>fm.code===REP.code||fm.agr).map(fm=>q.id+':'+fm.code)).every(k=>x.rs[k]);
+ const miss=x.people.flatMap(p=>[...new Set(formsFor(p).flatMap(fm=>missing(p,fm.req)))].map(k=>pname(p)+': '+PL[k]));
+ const ready=x.disc&&!errs&&!unv&&!uns.length&&repDone&&!miss.length&&!repMissing().length;
+ const rows=x.people.flatMap(p=>Object.entries(p.c).map(([k,c])=>[p.id,'p',k,pname(p),PL[k],c])).concat(Object.entries(x.app).map(([k,c])=>['','a',k,'Application',A[k][0],c]));
+ return `<div class="panel notice"><h2>Your responsibility</h2><p>Landed uses AI to read documents and pre-fill forms. AI can misread names, numbers and dates. As the authorized representative, you must check every value against the original documents before anything is signed or submitted. Landed is not responsible for errors you don’t catch.</p>
+<label class="check"><input type="checkbox" id="disc" ${x.disc?'checked':''}><span>I am authorized to represent these clients and I will verify all information before submission.</span></label></div>
+<div class="cols"><div class="panel"><h2>Verify each value</h2>${rows.length?`<table class="stack"><thead><tr><th>Person</th><th>Field</th><th>Value</th><th>Source</th><th></th></tr></thead><tbody>${rows.map(([pid,sc,k,who,l,c])=>`<tr><td>${esc(who)}</td><td>${esc(l)}</td><td><b>${esc(c.v)}</b></td><td>${esc(c.src)}</td><td>${c.ok?'<span class="tag ok">verified</span>':`<button data-ok="${sc}:${pid}:${k}">Verify</button>`}</td></tr>`).join('')}${x.people.flatMap(p=>p.travel.map((r,i)=>`<tr><td>${esc(pname(p))}</td><td>Travel: ${esc(r.dir)}</td><td><b>${esc(r.date)} · ${esc(r.country)}</b></td><td>${esc(r.src)}</td><td>${r.ok?'<span class="tag ok">verified</span>':`<button data-tv="${p.id}:${i}">Verify</button>`}</td></tr>`)).join('')}</tbody></table>`:'<p class="mute">No values yet.</p>'}</div>
+<div class="panel"><h2>Ready to export?</h2><ul class="issues" style="list-style:none;padding:0">
+<li>${x.disc?'✓':'✗'} Responsibility confirmed</li><li>${unv?'✗ '+unv+' values to verify':'✓ All values verified'}</li><li>${miss.length?'✗ Missing: '+miss.slice(0,6).map(esc).join('; ')+(miss.length>6?` and ${miss.length-6} more`:''):'✓ All required fields filled'}</li><li>${repMissing().length?'✗ Profile incomplete':'✓ Practitioner profile complete'}</li><li>${errs?'✗ '+errs+' validation error'+(errs>1?'s':''):'✓ No validation errors'}</li><li>${uns.length?'✗ Not signed yet: '+uns.map(esc).join(', '):'✓ All clients signed'}</li><li>${repDone?'✓ You signed':'✗ Your signature pending'}</li></ul>
+<div class="row"><button class="pri" id="exp" ${ready?'':'disabled'}>Build application package</button><button id="copy">Copy file data</button></div><p class="mute" id="expNote"></p></div></div><div id="pkgOut"></div>`}
+function vProfile(){return `<div class="panel"><h2>Your practitioner profile</h2><p class="mute">Filled once, reused on every Use of a Representative form and service agreement.</p>
+<div class="grid"><label>Licence class<select data-rep="role">${ROLES.map(o=>`<option ${S.rep.role===o?'selected':''}>${o}</option>`).join('')}</select></label>${[['name','Full name'],['lic','Licence / membership number'],['firm','Firm or business name'],['addr','Business address'],['phone','Phone'],['email','Email']].map(([k,l])=>`<label>${l}<input data-rep="${k}" value="${esc(S.rep[k])}"></label>`).join('')}</div>
+<h3 style="margin-top:18px">Your signature</h3><canvas class="pad" id="pad-rep" aria-label="Signature pad"></canvas><div class="row" style="margin-top:8px"><button data-clear="rep">Clear</button><button class="pri" id="saveRep">Save signature</button>${S.rep.sig?'<span class="tag ok">saved</span>':''}</div></div>`}
+/* ---------- render ---------- */
+const STEPS=[['intake','Intake'],['forms','Forms'],['agreement','Agreement'],['sign','Signatures'],['review','Review & export']];
+const VIEWS={intake:vIntake,forms:vForms,agreement:vAgreement,sign:vSign,review:vReview};
+function done(k){const x=F();return{intake:x.people.every(p=>ID.every(q=>pv(p,q))),forms:x.people.every(p=>formsFor(p).every(fm=>!missing(p,fm.req).length)),agreement:!!x.fee,sign:x.people.filter(adult).every(p=>p.req?.status==='signed'),review:!!x.exported}[k]}
+function render(){
+ let v=location.hash.slice(1)||'home';if(VIEWS[v]&&!F())v='home';
+ const b=$('#band');
+ const top=`<div class="top"><a class="brand" href="#home">LANDED · IRCC form studio</a><span class="row"><a href="#home">All files</a><a href="#profile">${esc(S.rep.name||'Your profile')}</a></span></div>`;
+ if(VIEWS[v]){const x=F(),t=T();b.className='band';b.innerHTML=`${top}<h1>${esc(x.people.map(pname).slice(0,3).join(' · '))}</h1><p class="sub">${esc(t.n)} · ${whereTxt(x.where)} · ${x.people.length} ${x.people.length>1?'people':'person'}</p><nav class="rail">${STEPS.map(([k,l],i)=>`<a href="#${k}" class="${k===v?'on':''} ${done(k)?'done':''}"><b>${done(k)?'✓':i+1}</b>${l}</a>`).join('')}</nav>`}
+ else{b.className='band home';b.innerHTML=`${top}<h1>${v==='profile'?'Practitioner profile':'What are we applying for?'}</h1>${v==='profile'?'':`<p class="sub">${C.length} application types across visit, study, work, permanent residence, family sponsorship, humanitarian, refugee and citizenship.</p>`}`}
+ $('#main').innerHTML=`<div class="view">${v==='profile'?vProfile():VIEWS[v]?VIEWS[v]():vHome()}</div>`;
+ document.querySelectorAll('canvas.pad').forEach(initPad)}
+/* ---------- signature pad ---------- */
+function initPad(c){const r=c.getBoundingClientRect(),d=devicePixelRatio||1;c.width=r.width*d;c.height=r.height*d;const x=c.getContext('2d');x.scale(d,d);x.lineWidth=2.2;x.lineCap='round';x.strokeStyle='#0b1530';let on=false;c.dataset.ink='';
+ const p=e=>{const b=c.getBoundingClientRect();return[e.clientX-b.left,e.clientY-b.top]};
+ c.onpointerdown=e=>{on=true;c.setPointerCapture(e.pointerId);x.beginPath();x.moveTo(...p(e))};c.onpointermove=e=>{if(!on)return;x.lineTo(...p(e));x.stroke();c.dataset.ink='1'};c.onpointerup=c.onpointercancel=()=>{on=false}}
+/* ---------- AI extraction ---------- */
+const shrink=f=>new Promise(res=>{const im=new Image();im.onload=()=>{const k=Math.min(1,1800/Math.max(im.width,im.height)),cv=document.createElement('canvas');cv.width=im.width*k;cv.height=im.height*k;cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);cv.toBlob(b=>res(b||f),'image/jpeg',.9)};im.onerror=()=>res(f);im.src=URL.createObjectURL(f)});
+async function extract(){
+ const x=F(),t=T(),p=x.people[pi]||x.people[0];$('#extract').disabled=true;let n=0;
+ const appKeys=t.app.map(k=>`"${k}": ${A[k][0]}${A[k][1]==='date'?' (YYYY-MM-DD)':''}`).join('; ');
+ for(const q of files.filter(q=>q.pid===p.id&&q.status!=='Read ✓')){q.status='Reading…';$('#exNote').textContent='Reading '+q.name+'…';
+  try{const r=await sample.json(`You are reading one photo of a document uploaded by a licensed Canadian immigration representative for a client's IRCC application (${t.n}). The representative says it is: "${q.type}".
+Extract only what is clearly legible. Never guess; omit anything unclear. If a machine-readable zone (MRZ) is visible, use it to confirm names, number and dates.
+Reply with only JSON:
+{"fields":{"family":"","given":"","dob":"YYYY-MM-DD","sex":"F|M|X","birthCity":"","birthCountry":"","citizenship":"","passportNo":"","passportCountry":"","passportIssue":"YYYY-MM-DD","passportExpiry":"YYYY-MM-DD","marital":""},"app":{},"stamps":[{"date":"YYYY-MM-DD","country":"","dir":"entry|exit|unknown","port":""}],"unclear":["short notes"]}
+"app" may hold any of these application keys if the document shows them: ${appKeys||'none'}.
+Names in capitals exactly as printed. English country names. Leave out keys you cannot read. "stamps" lists entry/exit stamps or visa stickers; empty if none.`,{images:[await shrink(q.file)]});
+   let got=0;for(const[k,v]of Object.entries(r?.fields||{}))if(PL[k]&&v&&typeof v!=='object'){p.c[k]={v:String(v).trim(),src:q.name,ok:false};got++}
+   for(const[k,v]of Object.entries(r?.app||{}))if(t.app.includes(k)&&v&&typeof v!=='object'){x.app[k]={v:String(v).trim(),src:q.name,ok:false};got++}
+   for(const s of(Array.isArray(r?.stamps)?r.stamps:[]))if(s&&(s.date||s.country)){p.travel.push({date:String(s.date||''),country:String(s.country||''),dir:['entry','exit'].includes(s.dir)?s.dir:'unknown',port:String(s.port||''),src:q.name,ok:false});got++}
+   q.status='Read ✓';n+=got;log(`AI read ${got} values from ${q.name} for ${pname(p)}`)}
+  catch(e){q.status=({not_granted:'AI not allowed',rate_limited:'Busy — try later',image_rejected:'Image not accepted',invalid_json:'Could not read — try a clearer photo'})[e?.code]||'Failed — try again';if(e?.code==='not_granted'){sample=null;break}}
+  save()}
+ render();const el=$('#exNote');if(el)el.textContent=`${n} values added. Check the pink fields.`}
+/* ---------- sample ---------- */
+function loadSample(){const x=newFile('spouse','in');const[sp,pa]=x.people;const put=(p,o,src)=>{for(const[k,v]of Object.entries(o))p.c[k]={v,src:src&&ID.includes(k)?src:'typed',ok:!(src&&ID.includes(k))}};
+ put(sp,{family:'MORRISON',given:'DANIEL',dob:'1990-07-22',sex:'M',birthCity:'TORONTO',birthCountry:'Canada',citizenship:'Canada',passportNo:'AB123456',passportCountry:'Canada',passportIssue:'2021-04-10',passportExpiry:'2031-04-10',marital:'Married',occupation:'Software developer',email:'daniel.m@example.com',phone:'+1 416 555 0142',address:'22 Queen St E, Toronto ON',residence:'Canada'});
+ put(pa,{family:'AYDIN',given:'SELIN',dob:'1994-03-18',sex:'F',birthCity:'IZMIR',birthCountry:'Türkiye',citizenship:'Türkiye',passportNo:'U12345678',passportCountry:'Türkiye',passportIssue:'2019-06-02',passportExpiry:'2027-02-14',marital:'Married',occupation:'Pastry chef',email:'selin.aydin@example.com',phone:'+1 416 555 0199',address:'22 Queen St E, Toronto ON',residence:'Canada'},'sample-passport.jpg');
+ pa.travel=[{date:'2023-08-04',country:'Canada',dir:'entry',port:'Toronto Pearson',src:'sample-stamps.jpg',ok:false}];
+ Object.assign(x.app,{relStart:{v:'2021-02-14',src:'typed',ok:true},marriage:{v:'2024-09-07',src:'sample-certificate.jpg',ok:false},status:{v:'Visitor',src:'typed',ok:true},statusExp:{v:'2027-01-31',src:'typed',ok:true}});
+ x.fee='3500';if(!S.rep.name)Object.assign(S.rep,{name:'Jordan Lee',lic:'R712345',firm:'Northline Immigration (sample)',addr:'100 King St W, Toronto ON',phone:'+1 416 555 0100',email:'jordan@example.com'});log('Sample file loaded');save();pi=0;location.hash='intake';render()}
+/* ---------- events ---------- */
+const main=$('#main');
+main.addEventListener('input',e=>{if(e.target.id==='q'){filt.q=e.target.value;const pos=e.target.selectionStart;render();const q=$('#q');q.focus();q.setSelectionRange(pos,pos)}});
+main.addEventListener('change',e=>{const t=e.target,d=t.dataset,x=F();
+ if(d.p!==undefined){const p=x.people[pi];p.c[d.p]={v:t.value.trim(),src:'typed',ok:true};save();render()}
+ else if(d.a!==undefined){x.app[d.a]={v:t.value.trim(),src:'typed',ok:true};save()}
+ else if(d.rep){S.rep[d.rep]=t.value.trim();save()}
+ else if(d.t){const r=x.people[pi].travel[d.t];r[d.k]=t.value;r.ok=true;save()}
+ else if(d.ft){files[d.ft].type=t.value}
+ else if(d.doc){x.docs[d.doc]=t.checked;save();render()}
+ else if(t.id==='rel'){x.people[pi].rel=t.value;save();render()}
+ else if(['fee','sched','disb'].includes(t.id)){x[t.id]=t.value;save();render()}
+ else if(t.id==='lang'){x.lang=t.value;save()}
+ else if(t.id==='disc'){x.disc=t.checked;if(t.checked)log('Representative accepted responsibility statement');save();render()}
+ else if(t.id==='up'){const p=x.people[pi];for(const file of t.files)files.push({file,pid:p.id,name:file.name,url:URL.createObjectURL(file),type:/stamp/i.test(file.name)?'Passport stamps':'Passport bio page',status:'Ready'});render()}});
+main.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset,x=F();
+ if(d.cat){filt.cat=d.cat;render()}else if(d.where){filt.where=d.where;render()}
+ else if(d.new){newFile(d.new,d.w);pi=0;location.hash='intake'}
+ else if(d.open){S.cur=d.open;save();pi=0;location.hash='intake'}
+ else if(d.del){const i=S.files.findIndex(q=>q.id===d.del);if(b.dataset.sure){S.files.splice(i,1);if(S.cur===d.del)S.cur=null;save();render()}else{b.dataset.sure='1';b.textContent='Tap again to delete'}}
+ else if(b.id==='sample')loadSample();
+ else if(d.pi){pi=+d.pi;render()}
+ else if(b.id==='addP'){x.people.push(newPerson('dep','Spouse or partner'));pi=x.people.length-1;log('Family member added');save();render()}
+ else if(b.id==='rmP'){x.people.splice(pi,1);pi=0;save();render()}
+ else if(b.id==='toIrb'){x.stage='irb';log('Claim referred to the IRB');save();render()}
+ else if(b.id==='toIrcc'){x.stage='';x.transfer='';log('Claim stage set back to IRCC');save();render()}
+ else if(b.id==='doXfer'){const v=$('#xfer').value.trim();if(!v){$('#xfer').focus();return}x.transfer=v;log('IRB representation transferred to '+v);save();render()}
+ else if(b.id==='extract')extract();
+ else if(b.id==='addT'){x.people[pi].travel.push({date:'',country:'',dir:'entry',port:'',src:'typed',ok:true});save();render()}
+ else if(d.tdel){x.people[pi].travel.splice(+d.tdel,1);save();render()}
+ else if(d.tok){x.people[pi].travel[d.tok].ok=true;log('Verified travel row');save();render()}
+ else if(d.ok){const[sc,pid,k]=d.ok.split(':');const c=sc==='a'?x.app[k]:x.people.find(p=>p.id===pid).c[k];c.ok=true;log('Verified '+(sc==='a'?A[k][0]:PL[k]));save();render()}
+ else if(d.tv){const[pid,i]=d.tv.split(':');x.people.find(p=>p.id===pid).travel[+i].ok=true;log('Verified travel entry');save();render()}
+ else if(d.clear){initPad($('#pad-'+d.clear))}
+ else if(b.id==='saveRep'){const c=$('#pad-rep');if(!c.dataset.ink)return;S.rep.sig=c.toDataURL('image/png');save();render()}
+ else if(d.send||d.remind||d.view||d.reset){const ad=x.people.filter(adult),i=+(d.send||d.remind||d.view||d.reset),p=ad[i];sel=i;
+  if(d.send){p.req={status:'sent',sent:new Date().toISOString(),rem:0};log(`Signing link sent to ${pname(p)} at ${pv(p,'email')} (${x.lang||'English'})`)}
+  else if(d.remind){p.req.rem=(p.req.rem||0)+1;log('Reminder sent to '+pname(p))}
+  else if(d.reset){p.req={};p.sig='';log('New signature requested from '+pname(p))}
+  save();render()}
+ else if(b.id==='repSign'){x.people.forEach(q=>formsFor(q).filter(fm=>fm.code===REP.code||fm.agr).forEach(fm=>x.rs[q.id+':'+fm.code]=true));log('Representative signed');save();render()}
+ else if(b.id==='clientSign'){const p=x.people.find(q=>q.id===d.pid),c=$('#pad-client'),nm=$('#cName').value.trim(),er=$('#cErr');if(!nm){er.textContent='Type your full name.';return}if(!c.dataset.ink){er.textContent='Draw your signature.';return}if(!$('#cAgree').checked){er.textContent='Tick the box to agree.';return}
+  p.sig=c.toDataURL('image/png');Object.assign(p.req,{status:'signed',name:nm,at:new Date().toISOString()});log(`${pname(p)} signed ${esign(p).map(fm=>fm.code).join(', ')} as "${nm}"`);log('Signed copies emailed to '+pname(p)+' and representative');save();render()}
+ else if(b.id==='copy'){const out={application:T().n,where:whereTxt(x.where),people:x.people.map(p=>({role:p.role,relationship:p.rel,...Object.fromEntries(Object.entries(p.c).map(([k,c])=>[k,c.v])),travel:p.travel})),details:Object.fromEntries(Object.entries(x.app).map(([k,c])=>[k,c.v])),representative:{...S.rep,sig:undefined}};navigator.clipboard?.writeText(JSON.stringify(out,null,2)).then(()=>$('#expNote').textContent='File data copied.',()=>$('#expNote').textContent='Copy was blocked by the browser.')}
+ else if(b.id==='exp'){x.exported=true;log('Application package built');save();render();$('#pkgOut').innerHTML=`<div class="panel"><h2>Package preview</h2><p class="mute">Every form, per person, with its values and signatures. In the full product this step writes the official IRCC PDFs and fill sheets for portal forms.</p>${x.people.map(p=>`<h3 style="margin-top:14px">${esc(pname(p))}</h3>${formsFor(p).map(fm=>`<details style="margin:8px 0"><summary><b>${esc(fm.code)}</b> · ${esc(fm.t)} <span class="tag">${fm.ch==='pdf'?'PDF':'fill sheet'}</span></summary><div class="scroll"><table><tbody>${fm.req.map(k=>`<tr><td>${esc(PL[k])}</td><td>${esc(pv(p,k))}</td></tr>`).join('')}</tbody></table></div>${fm.ch==='pdf'&&p.sig?`<img src="${p.sig}" alt="Signature" style="height:44px;background:#fff;border-radius:6px;margin-top:6px">`:''}</details>`).join('')}`).join('')}</div>`}});
+addEventListener('hashchange',render);
+render();
+window.claude?.use?.('sample')?.then(async s=>{sample=s;if(s){const l=await s.limits().catch(()=>null);imgOK=!!l?.images}if(location.hash==='#intake')render()}).catch(()=>{});
+}
+</script>
+</body>
+</html>
