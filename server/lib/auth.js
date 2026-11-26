@@ -1,0 +1,74 @@
+import { hash as argonHash, verify as argonVerify } from '@node-rs/argon2';
+import { config } from '../config.js';
+import { one, q } from '../db.js';
+import { randomToken, sha256, safeEqual } from './crypto.js';
+
+export const COOKIE = config.isProd ? '__Host-landed' : 'landed_sid';
+
+export const hashPassword = pw => argonHash(pw, { memoryCost: 19456, timeCost: 2, parallelism: 1 });
+export const verifyPassword = (h, pw) => argonVerify(h, pw).catch(() => false);
+// Equalizes timing when the email doesn't exist.
+const DUMMY = await hashPassword(randomToken());
+export const dummyVerify = pw => verifyPassword(DUMMY, pw);
+
+export function passwordProblem(pw, email = '') {
+  if (typeof pw !== 'string' || pw.length < 12) return 'Use at least 12 characters.';
+  if (pw.length > 200) return 'Password is too long.';
+  if (email && pw.toLowerCase().includes(email.split('@')[0].toLowerCase()) && email.split('@')[0].length > 3) return 'Don’t use your email in your password.';
+  if (/^(.)\1+$/.test(pw) || /^(password|123456|qwerty)/i.test(pw)) return 'Choose a less common password.';
+  return null;
+}
+
+export function parseCookies(header = '') {
+  const out = {};
+  for (const part of header.split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return out;
+}
+
+function setCookie(res, value, maxAgeSec) {
+  const attrs = [`${COOKIE}=${value}`, 'Path=/', 'HttpOnly', 'SameSite=Strict', `Max-Age=${maxAgeSec}`];
+  if (config.isProd) attrs.push('Secure');
+  res.append('Set-Cookie', attrs.join('; '));
+}
+
+export async function createSession(res, req, userId, stage = 'full') {
+  const token = randomToken(), csrf = randomToken(24);
+  const hours = stage === 'totp' ? 0.25 : config.sessionHours;
+  await q('INSERT INTO sessions(id_hash,user_id,stage,csrf,ip,ua,expires_at) VALUES ($1,$2,$3,$4,$5,$6, now() + make_interval(secs => $7))',
+    [sha256(token), userId, stage, csrf, req.ip, String(req.get('user-agent') || '').slice(0, 300), Math.round(hours * 3600)]);
+  setCookie(res, token, Math.round(hours * 3600));
+  return csrf;
+}
+
+export async function destroySession(req, res) {
+  const t = parseCookies(req.headers.cookie)[COOKIE];
+  if (t) await q('DELETE FROM sessions WHERE id_hash=$1', [sha256(t)]);
+  setCookie(res, '', 0);
+}
+
+export async function loadSession(req) {
+  const t = parseCookies(req.headers.cookie)[COOKIE];
+  if (!t) return null;
+  return one(`SELECT s.id_hash, s.stage, s.csrf, u.id AS user_id, u.firm_id, u.role, u.email, u.disabled
+              FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id_hash=$1 AND s.expires_at > now()`, [sha256(t)]);
+}
+
+const SAFE = new Set(['GET', 'HEAD', 'OPTIONS']);
+export function requireAuth(stage = 'full') {
+  return async (req, res, next) => {
+    try {
+      const s = await loadSession(req);
+      if (!s || s.disabled || s.stage !== stage) return res.status(401).json({ error: 'Please sign in.' });
+      if (!SAFE.has(req.method) && !safeEqual(req.get('x-csrf-token') || '', s.csrf)) return res.status(403).json({ error: 'Your session token is out of date. Reload the page.' });
+      req.user = { id: s.user_id, firmId: s.firm_id, role: s.role, email: s.email };
+      req.sessionId = s.id_hash;
+      req.csrf = s.csrf;
+      next();
+    } catch (e) { next(e); }
+  };
+}
+
+export const requireOwner = (req, res, next) => (req.user.role === 'owner' ? next() : res.status(403).json({ error: 'Only the firm owner can do this.' }));

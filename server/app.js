@@ -1,0 +1,67 @@
+import express from 'express';
+import helmet from 'helmet';
+import rateLimit from 'express-rate-limit';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { config } from './config.js';
+import { q } from './db.js';
+import authRoutes from './routes/auth.js';
+import fileRoutes from './routes/files.js';
+import signRoutes from './routes/sign.js';
+
+const pub = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
+
+export function createApp() {
+  const app = express();
+  app.disable('x-powered-by');
+  if (config.trustProxy) app.set('trust proxy', 1);
+
+  app.use(helmet({
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'", "'unsafe-inline'"],
+        imgSrc: ["'self'", 'data:', 'blob:'], connectSrc: ["'self'"], fontSrc: ["'self'"],
+        objectSrc: ["'none'"], frameSrc: ["'self'"], frameAncestors: ["'none'"], baseUri: ["'self'"], formAction: ["'self'"],
+        upgradeInsecureRequests: config.isProd ? [] : null,
+      },
+    },
+    strictTransportSecurity: config.isProd ? { maxAge: 31536000, includeSubDomains: true } : false,
+    referrerPolicy: { policy: 'no-referrer' },
+    crossOriginEmbedderPolicy: false,
+  }));
+  app.use((req, res, next) => { res.set('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()'); next(); });
+
+  const limiter = (windowMin, max) => rateLimit({ windowMs: windowMin * 60_000, limit: max, standardHeaders: 'draft-7', legacyHeaders: false, message: { error: 'Too many requests. Wait a few minutes and try again.' }, skip: () => config.env === 'test' });
+  app.use('/api/auth', limiter(15, 30));
+  app.use('/api/sign', limiter(15, 80));
+  app.use('/api', limiter(15, 3000));
+
+  app.use('/api', express.json({ limit: '2mb' }));
+  // Same-origin check for any state-changing API call (defense in depth with SameSite cookies + CSRF tokens).
+  app.use('/api', (req, res, next) => {
+    if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+    const origin = req.get('origin');
+    if (origin && origin !== config.appUrl && !(config.env !== 'production' && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin))) {
+      return res.status(403).json({ error: 'Cross-site request blocked.' });
+    }
+    next();
+  });
+
+  app.get('/healthz', async (req, res) => { await q('SELECT 1'); res.json({ ok: true }); });
+  app.use('/api', authRoutes, fileRoutes, signRoutes);
+  app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));
+
+  app.get('/sign/:token', (req, res) => res.sendFile(path.join(pub, 'sign.html')));
+  app.use(express.static(pub, { index: 'index.html', maxAge: config.isProd ? '1h' : 0 }));
+
+  app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
+    if (err?.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: `Files must be under ${config.maxUploadMb} MB.` });
+    if (err?.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid request.' });
+    if (err?.type === 'entity.too.large') return res.status(413).json({ error: 'Request is too large.' });
+    const status = err.status || 500;
+    if (status >= 500 && !err.expose) console.error(err);
+    if (res.headersSent) return res.destroy();
+    res.status(status).json({ error: err.expose ? err.message : 'Something went wrong. Try again.' });
+  });
+  return app;
+}

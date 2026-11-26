@@ -1,0 +1,427 @@
+import {
+  PF, PL, ID, A, C, CT, CATS, ROLES, IRBOK, ROLE, REL, DOC_TYPES, LANGS, OPTIONAL_APP,
+  whereTxt, pv, av, pname, adult, contact, formsFor, esign, missing, repMissing, repDocs, issues, unverified, readiness, agreementSections, appKeysFor,
+} from '/shared/rules.js';
+
+/* ---------- utilities ---------- */
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const $ = s => document.querySelector(s);
+const uid = () => crypto.randomUUID();
+let ME = null;      // signed-in user, firm, rep profile, csrf
+let LIST = null;    // file summaries
+let X = null;       // current file
+let TEAM = null;
+let pi = 0, sel = 0;
+let filt = { cat: 'all', where: 'all', q: '' };
+const flash = {};   // transient UI messages
+
+function toast(msg, err = false) {
+  document.querySelectorAll('.toast').forEach(o => o.remove());
+  const t = document.createElement('div');
+  t.className = 'toast' + (err ? ' err' : '');
+  t.setAttribute('role', err ? 'alert' : 'status');
+  t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), err ? 6000 : 3200);
+}
+
+async function api(method, path, body, { raw = false } = {}) {
+  const opts = { method, headers: {}, credentials: 'same-origin' };
+  if (ME?.csrf) opts.headers['x-csrf-token'] = ME.csrf;
+  if (body instanceof FormData) opts.body = body;
+  else if (body !== undefined) { opts.headers['content-type'] = 'application/json'; opts.body = JSON.stringify(body); }
+  const r = await fetch('/api' + path, opts);
+  if (raw && r.ok) return r;
+  const data = r.headers.get('content-type')?.includes('json') ? await r.json() : {};
+  // Session expired while working: go back to sign-in (only once — never loop on /me).
+  if (r.status === 401 && ME && !path.startsWith('/auth') && path !== '/me') { ME = null; X = null; route(); throw new Error('Your session ended. Please sign in again.'); }
+  if (!r.ok) throw Object.assign(new Error(data.error || `Request failed (${r.status})`), { status: r.status });
+  return data;
+}
+const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message, true); } };
+
+/* ---------- saving ---------- */
+let saveTimer = null, saving = false, editSeq = 0, savedSeq = 0;
+const SERVER_ONLY = ['version', 'rs', 'documents', 'log', 'exported', 'exportedAt', 'rep', 'ownerId', 'updatedAt'];
+function changed() { editSeq++; clearTimeout(saveTimer); saveTimer = setTimeout(flush, 500); setSaving('Saving…'); }
+function setSaving(t) { const el = $('#saving'); if (el) el.textContent = t; }
+async function flush() {
+  if (!X || saving) return;
+  if (savedSeq === editSeq) return;
+  saving = true;
+  const seq = editSeq;
+  const body = {
+    version: X.version,
+    data: { app: X.app, fee: X.fee, sched: X.sched, disb: X.disb, docs: X.docs, lang: X.lang, disc: X.disc, stage: X.stage, transfer: X.transfer },
+    people: X.people.map(p => ({ id: p.id, role: p.role, rel: p.rel || '', c: p.c, travel: p.travel })),
+  };
+  try {
+    const fresh = await api('PUT', `/files/${X.id}`, body);
+    savedSeq = seq;
+    adopt(fresh, seq === editSeq);
+    setSaving('Saved');
+  } catch (e) {
+    setSaving('Not saved');
+    toast(e.message, true);
+    if (e.status === 409) { await openFile(X.id, currentStep()); }
+  } finally {
+    saving = false;
+    if (savedSeq !== editSeq) flush();
+  }
+}
+/** Take the server copy. If the user kept typing, keep their local edits and only take server-owned fields. */
+function adopt(fresh, full) {
+  if (full || !X || X.id !== fresh.id) { X = fresh; }
+  else {
+    for (const k of SERVER_ONLY) X[k] = fresh[k];
+    for (const p of X.people) { const f = fresh.people.find(q => q.id === p.id); if (f) p.req = f.req; }
+  }
+  if (full) render();
+}
+async function saveNow() { clearTimeout(saveTimer); await flush(); while (saving) await new Promise(r => setTimeout(r, 50)); }
+
+/* ---------- routing ---------- */
+// #/files/<id>/<step> | #home | #profile | #security | #team | #login | #signup | #reset=… | #invite=…
+const STEPS = [['intake', 'Intake'], ['forms', 'Forms'], ['agreement', 'Agreement'], ['sign', 'Signatures'], ['review', 'Review & export']];
+const currentStep = () => (location.hash.match(/^#\/files\/[^/]+\/(\w+)/) || [])[1] || 'intake';
+const go = h => { if (location.hash === h) route(); else location.hash = h; };
+
+async function openFile(id, step = 'intake') {
+  X = await api('GET', `/files/${id}`);
+  editSeq = savedSeq = 0;
+  pi = Math.min(pi, X.people.length - 1);
+  if (location.hash !== `#/files/${id}/${step}`) location.hash = `#/files/${id}/${step}`; else render();
+}
+
+async function route() {
+  const h = location.hash;
+  const m = h.match(/^#(reset|invite)=([\w-]+)/);
+  if (!ME) {
+    try { ME = await api('GET', '/me'); } catch { ME = null; }
+  }
+  if (!ME) return renderAuth(m ? m[1] : h === '#signup' ? 'signup' : h === '#forgot' ? 'forgot' : 'login', m?.[2]);
+  if (m) { history.replaceState(null, '', '#home'); }
+  const fm = h.match(/^#\/files\/([0-9a-f-]{36})\/(\w+)/);
+  if (fm) {
+    if (!X || X.id !== fm[1]) { try { await saveNow(); X = await api('GET', `/files/${fm[1]}`); pi = 0; editSeq = savedSeq = 0; } catch (e) { toast(e.message, true); return go('#home'); } }
+    return render();
+  }
+  if (X) { await saveNow(); X = null; }
+  if (['#profile', '#security', '#team'].includes(h)) { if (h === '#team') TEAM = await api('GET', '/team').catch(() => null); return render(); }
+  LIST = await api('GET', '/files').catch(e => { toast(e.message, true); return []; });
+  render();
+}
+addEventListener('hashchange', guard(route));
+addEventListener('beforeunload', e => { if (editSeq !== savedSeq) { flush(); e.preventDefault(); } });
+
+/* ---------- auth screens ---------- */
+let authInfo = null;
+async function renderAuth(mode, token) {
+  $('#band').className = 'band home';
+  $('#band').innerHTML = `<div class="top"><span class="brand">LANDED · IRCC form studio</span></div>`;
+  const pw = (id, l, ac) => `<label>${l}<input id="${id}" type="password" autocomplete="${ac}" required></label>`;
+  let body = '';
+  if (mode === 'login') body = `<h1>Sign in</h1><p class="mute">Your firm’s secure workspace for IRCC applications.</p>
+    <form id="fLogin"><label>Email<input id="email" type="email" autocomplete="username" required></label>${pw('password', 'Password', 'current-password')}<p class="formerr" id="err"></p><button class="pri">Sign in</button></form>
+    <div class="links"><a href="#forgot">Forgot password?</a><a href="#signup">Create a firm account</a></div>`;
+  if (mode === 'totp') body = `<h1>2-step verification</h1><p class="mute">Enter the 6-digit code from your authenticator app.</p>
+    <form id="fTotp"><label>Code<input id="code" inputmode="numeric" autocomplete="one-time-code" pattern="\\d{6}" maxlength="6" required></label><p class="formerr" id="err"></p><button class="pri">Verify</button></form>`;
+  if (mode === 'signup') body = `<h1>Create your firm</h1><p class="mute">You’ll be the firm owner and can invite your team.</p>
+    <form id="fSignup"><label>Firm name<input id="firmName" required></label><label>Your full name<input id="name" autocomplete="name" required></label><label>Email<input id="email" type="email" autocomplete="username" required></label>${pw('password', 'Password (12+ characters)', 'new-password')}<p class="formerr" id="err"></p><button class="pri">Create account</button></form>
+    <div class="links"><a href="#login">I already have an account</a></div>`;
+  if (mode === 'forgot') body = `<h1>Reset password</h1><p class="mute">We’ll email you a link to choose a new password.</p>
+    <form id="fForgot"><label>Email<input id="email" type="email" autocomplete="username" required></label><p class="formerr" id="err"></p><button class="pri">Send reset link</button></form><div class="links"><a href="#login">Back to sign in</a></div>`;
+  if (mode === 'reset') body = `<h1>Choose a new password</h1><form id="fReset" data-token="${esc(token)}">${pw('password', 'New password (12+ characters)', 'new-password')}<p class="formerr" id="err"></p><button class="pri">Save password</button></form>`;
+  if (mode === 'invite') {
+    try { authInfo = await api('GET', `/auth/invite/${token}`); } catch (e) { authInfo = { error: e.message }; }
+    body = authInfo.error ? `<h1>Invitation</h1><p>${esc(authInfo.error)}</p><div class="links"><a href="#login">Sign in</a></div>`
+      : `<h1>Join ${esc(authInfo.firm)}</h1><p class="mute">Create your account for ${esc(authInfo.email)}.</p><form id="fInvite" data-token="${esc(token)}"><label>Your full name<input id="name" autocomplete="name" required></label>${pw('password', 'Password (12+ characters)', 'new-password')}<p class="formerr" id="err"></p><button class="pri">Create account</button></form>`;
+  }
+  $('#main').innerHTML = `<div class="auth view"><div class="panel">${body}</div><p class="sample" style="text-align:center">Client information is encrypted at rest and every action is recorded in an audit trail.</p></div>`;
+  ($('#main input') || {}).focus?.();
+}
+const val = id => $('#' + id)?.value.trim() || '';
+document.addEventListener('submit', async e => {
+  const f = e.target; if (!f.id?.startsWith('f')) return;
+  e.preventDefault();
+  const err = $('#err'), btn = f.querySelector('button.pri');
+  if (err) err.textContent = '';
+  if (btn) btn.disabled = true;
+  try {
+    if (f.id === 'fLogin') { const r = await api('POST', '/auth/login', { email: val('email'), password: $('#password').value }); if (r.totpRequired) return renderAuth('totp'); ME = r; go('#home'); }
+    if (f.id === 'fTotp') { ME = await api('POST', '/auth/totp', { code: val('code') }); go('#home'); }
+    if (f.id === 'fSignup') { ME = await api('POST', '/auth/signup', { firmName: val('firmName'), name: val('name'), email: val('email'), password: $('#password').value }); go('#profile'); toast('Welcome to Landed. Start with your practitioner profile.'); }
+    if (f.id === 'fForgot') { await api('POST', '/auth/forgot', { email: val('email') }); $('#main .panel').innerHTML = '<h1>Check your email</h1><p>If an account exists for that address, a reset link is on its way. It expires in 1 hour.</p><div class="links"><a href="#login">Back to sign in</a></div>'; }
+    if (f.id === 'fReset') { await api('POST', '/auth/reset', { token: f.dataset.token, password: $('#password').value }); toast('Password saved. Sign in with your new password.'); history.replaceState(null, '', '#login'); renderAuth('login'); }
+    if (f.id === 'fInvite') { ME = await api('POST', '/auth/accept-invite', { token: f.dataset.token, name: val('name'), password: $('#password').value }); history.replaceState(null, '', '#profile'); route(); }
+    if (f.id === 'fPw') { await api('POST', '/me/password', { current: $('#pwCur').value, password: $('#pwNew').value }); toast('Password changed. Other devices were signed out.'); f.reset(); }
+    if (f.id === 'fTotpOn') { ME = await api('POST', '/me/totp/enable', { code: val('totpCode') }); flash.totp = null; toast('2-step verification is on.'); render(); }
+    if (f.id === 'fTotpOff') { ME = await api('POST', '/me/totp/disable', { password: $('#totpPw').value }); toast('2-step verification is off.'); render(); }
+    if (f.id === 'fInviteTeam') { const r = await api('POST', '/team/invite', { email: val('invEmail') }); flash.invite = r.devLink || null; TEAM = await api('GET', '/team'); toast('Invitation sent.'); render(); }
+  } catch (ex) {
+    if (err) err.textContent = ex.message; else toast(ex.message, true);
+  } finally { if (btn) btn.disabled = false; }
+});
+
+/* ---------- header ---------- */
+function band(v) {
+  const top = `<div class="top"><a class="brand" href="#home">LANDED · IRCC form studio</a><span class="row"><span class="saving" id="saving" aria-live="polite"></span><a href="#home">All files</a><a href="#profile">${esc(ME.rep.name || 'Your profile')}</a><a href="#security">Security</a>${ME.user.role === 'owner' ? '<a href="#team">Team</a>' : ''}<button class="linkbtn" id="logout" style="color:#fff">Sign out</button></span></div>`;
+  const b = $('#band');
+  if (X) {
+    const t = CT[X.type];
+    b.className = 'band';
+    b.innerHTML = `${top}<h1>${esc(X.people.map(pname).slice(0, 3).join(' · '))}</h1><p class="sub">${esc(t.n)} · ${whereTxt(X.where)} · ${X.people.length} ${X.people.length > 1 ? 'people' : 'person'}</p><nav class="rail">${STEPS.map(([k, l], i) => `<a href="#/files/${X.id}/${k}" class="${k === v ? 'on' : ''} ${done(k) ? 'done' : ''}" ${k === v ? 'aria-current="page"' : ''}><b>${done(k) ? '✓' : i + 1}</b>${l}</a>`).join('')}</nav>`;
+  } else {
+    b.className = 'band home';
+    const title = { profile: 'Practitioner profile', security: 'Security', team: 'Team' }[v] || 'What are we applying for?';
+    b.innerHTML = `${top}<h1>${title}</h1>${v === 'home' ? `<p class="sub">${C.length} application types across visit, study, work, permanent residence, family sponsorship, humanitarian, refugee and citizenship.</p>` : ''}`;
+  }
+}
+function done(k) {
+  const x = X;
+  return { intake: x.people.every(p => ID.every(q => pv(p, q))), forms: x.people.every(p => formsFor(x, p).every(fm => !missing(p, fm.req).length)), agreement: !!x.fee, sign: x.people.filter(adult).every(p => p.req?.status === 'signed'), review: !!x.exported }[k];
+}
+
+/* ---------- home ---------- */
+function vHome() {
+  const list = C.filter(t => (filt.cat === 'all' || t.cat === filt.cat) && (filt.where === 'all' || t.w === 'both' || t.w === filt.where) && (t.n + ' ' + t.d + ' ' + t.forms.map(x => x.code).join(' ')).toLowerCase().includes(filt.q.toLowerCase()));
+  const files = LIST || [];
+  const repWarn = repMissing(ME.rep).length || !ME.hasSignature;
+  return `${repWarn ? `<div class="panel notice"><b>Finish your setup:</b> ${repMissing(ME.rep).length ? 'complete your practitioner profile' : ''}${repMissing(ME.rep).length && !ME.hasSignature ? ' and ' : ''}${!ME.hasSignature ? 'save your signature' : ''} before sending documents. <a href="#profile">Open profile</a></div>` : ''}
+${!ME.features.email ? '<div class="panel notice"><b>Email is not set up on this server yet.</b> Signing links are shown on screen instead of emailed. See docs/SETUP.md → Email.</div>' : ''}
+${files.length ? `<div class="panel"><div class="row sp"><h2>Client files</h2><span class="mute">${files.length} file${files.length > 1 ? 's' : ''}</span></div><table class="stack files"><thead><tr><th>Client</th><th>Application</th><th>Status</th><th></th></tr></thead><tbody>${files.map(x => `<tr><td><b>${esc(x.client || 'New client')}</b>${x.sponsor != null ? `<br><span class="mute">Sponsor: ${esc(x.sponsor || '—')}</span>` : ''}</td><td>${esc(CT[x.type].n)} · ${whereTxt(x.where)}</td><td>${esc(x.status)}</td><td><button data-open="${x.id}">Open</button> <button data-del="${x.id}" aria-label="Delete file">Delete</button></td></tr>`).join('')}</tbody></table></div>` : ''}
+<div class="panel"><div class="row sp"><h2>Start a new application</h2><button id="sample">Open a sample file</button></div>
+<input id="q" type="search" placeholder="Search: spousal, PGWP, IMM 5710…" value="${esc(filt.q)}" aria-label="Search applications" style="margin:8px 0 12px">
+<div class="chips" role="group" aria-label="Category">${[['all', 'All']].concat(Object.entries(CATS)).map(([k, l]) => `<button class="chip ${filt.cat === k ? 'on' : ''}" data-cat="${k}">${l}</button>`).join('')}</div>
+<div class="chips" role="group" aria-label="Where" style="margin-top:8px">${[['all', 'Inside or outside'], ['in', 'Inside Canada (inland)'], ['out', 'Outside Canada (outland)']].map(([k, l]) => `<button class="chip ${filt.where === k ? 'on' : ''}" data-where="${k}">${l}</button>`).join('')}</div></div>
+<div class="cards">${list.map(t => `<div class="card"><span class="cat">${CATS[t.cat]}</span><h3>${esc(t.n)}</h3><p class="mute">${esc(t.d)}</p><p class="mute">${[...new Set(t.forms.map(x => x.code))].map(esc).join(' · ')}</p><div class="row">${(t.w === 'both' ? ['in', 'out'] : [t.w]).filter(w => filt.where === 'all' || filt.where === w).map(w => `<button class="${t.w === 'both' ? '' : 'pri'}" data-new="${t.id}" data-w="${w}">${t.w === 'both' ? (w === 'in' ? 'Inside Canada' : 'Outside Canada') : 'Start · ' + whereTxt(w)}</button>`).join('')}</div></div>`).join('') || '<p class="mute">No application matches.</p>'}</div>
+<p class="sample" style="margin-top:14px">Form numbers and submission channels change. Check current IRCC instructions for each file.</p>`;
+}
+
+/* ---------- intake ---------- */
+const fieldHTML = (sc, k, l, ty, c) => `<div class="field ${c && !c.ok ? 'ai' : ''}"><div class="fhead"><label for="${sc}-${k}">${esc(l)}</label>${c && c.src !== 'typed' ? `<span class="tag ${c.ok ? 'ok' : 'ai'}">${c.ok ? 'verified' : 'AI'}</span>` : ''}</div><input id="${sc}-${k}" data-${sc}="${k}" type="${ty || 'text'}" value="${esc(c?.v || '')}" ${sc === 'p' && k === 'sex' ? 'maxlength="1"' : ''}>${c && !c.ok ? `<button class="linkbtn" data-vf="${sc}:${k}" style="margin-top:4px">Matches the document — verify</button>` : ''}</div>`;
+function vIntake() {
+  const x = X, t = CT[x.type], p = x.people[pi] || x.people[0], groups = [...new Set(PF.map(q => q[2]))];
+  const mine = (x.documents || []).filter(d => d.personId === p.id);
+  const unread = mine.filter(d => d.status !== 'read');
+  return `<div class="ptabs">${x.people.map((q, i) => `<button class="${q === p ? 'on' : ''}" data-pi="${i}">${esc(pname(q))}<br><span style="font-size:12px;font-weight:500">${q.role === 'dep' ? esc(q.rel || 'Family member') : ROLE[q.role]}</span></button>`).join('')}${t.deps ? '<button id="addP">+ Add family member</button>' : ''}</div>
+${p.role === 'dep' ? `<div class="panel row sp"><label style="flex:1">Relationship to principal applicant<select id="rel">${REL.map(r => `<option ${p.rel === r ? 'selected' : ''}>${r}</option>`).join('')}</select></label><button id="rmP">Remove this person</button></div>` : ''}
+<div class="panel"><h2>Documents for ${esc(pname(p))}</h2><p class="mute">Upload photos or scans of passports, stamps, certificates and test results (JPEG, PNG, WebP or PDF). Files are encrypted on the server. ${ME.features.ai ? 'AI reads them into the fields below for you to check.' : 'AI reading is turned off on this server — type the values below.'}</p>
+<div class="drop"><label class="row" style="justify-content:center;gap:12px;color:inherit">Type of document <select id="upType" style="width:auto">${DOC_TYPES.map(o => `<option>${o}</option>`).join('')}</select></label><input type="file" id="up" accept="image/jpeg,image/png,image/webp,application/pdf" multiple aria-label="Upload documents" style="margin-top:10px"></div>
+<div class="thumbs">${mine.map(d => `<div class="thumb">${d.mime.startsWith('image/') ? `<a href="/api/files/${x.id}/docs/${d.id}" target="_blank" rel="noopener"><img src="/api/files/${x.id}/docs/${d.id}" alt="${esc(d.type)}" loading="lazy"></a>` : `<a href="/api/files/${x.id}/docs/${d.id}" target="_blank" rel="noopener" style="text-decoration:none"><div class="pdf">PDF</div></a>`}<select data-dt="${d.id}" aria-label="Document type">${DOC_TYPES.map(o => `<option ${d.type === o ? 'selected' : ''}>${o}</option>`).join('')}</select><div style="margin-top:4px;overflow-wrap:anywhere">${esc(d.name)}</div><div class="row sp" style="margin-top:4px"><span class="tag ${d.status === 'read' ? 'ok' : d.status === 'failed' ? 'warn' : ''}">${{ read: 'Read ✓', failed: 'Not read', reading: 'Reading…', not_read: 'Not read yet' }[d.status] || esc(d.status)}</span><button class="linkbtn" data-ddel="${d.id}">Delete</button></div></div>`).join('')}</div>
+${mine.length && ME.features.ai ? `<div class="row" style="margin-top:12px"><button class="pri" id="extract" ${unread.length ? '' : 'disabled'}>${unread.length ? `Read ${unread.length} document${unread.length > 1 ? 's' : ''} with AI` : 'All documents read'}</button><span class="mute" id="exNote">${esc(flash.ex || '')}</span></div>` : ''}
+${flash.unclear?.length ? `<div class="notice" style="margin-top:12px"><b>Check carefully:</b><ul class="issues">${flash.unclear.map(u => `<li>${esc(u)}</li>`).join('')}</ul></div>` : ''}</div>
+<div class="panel"><h2>${esc(pname(p))} · personal details</h2><p class="mute">Pink outline = read by AI, not yet verified. Typed values count as verified.</p>
+${groups.map(g => `<h3 style="margin:16px 0 8px">${g}</h3><div class="grid">${PF.filter(q => q[2] === g).map(([k, l, , ty]) => fieldHTML('p', k, l, ty, p.c[k])).join('')}</div>`).join('')}</div>
+<div class="panel"><div class="row sp"><h2>Travel history</h2><button id="addT">Add entry</button></div><p class="mute">Filled from passport stamps; used for travel and background questions.</p>
+${p.travel.length ? `<table class="stack"><thead><tr><th>Date</th><th>Country</th><th>Entry / exit</th><th>Port</th><th>Source</th><th></th></tr></thead><tbody>${p.travel.map((r, i) => `<tr><td><input type="date" data-t="${i}" data-k="date" value="${esc(r.date)}" aria-label="Date"></td><td><input data-t="${i}" data-k="country" value="${esc(r.country)}" aria-label="Country"></td><td><select data-t="${i}" data-k="dir" aria-label="Direction">${['entry', 'exit', 'unknown'].map(o => `<option ${r.dir === o ? 'selected' : ''}>${o}</option>`).join('')}</select></td><td><input data-t="${i}" data-k="port" value="${esc(r.port)}" aria-label="Port"></td><td>${r.ok ? '<span class="tag ok">verified</span>' : `<button data-tok="${i}">Verify</button>`}</td><td><button data-tdel="${i}">Remove</button></td></tr>`).join('')}</tbody></table>` : '<p class="mute">No travel entries yet.</p>'}</div>
+${t.app.length ? `<div class="panel"><h2>Application details</h2><p class="mute">Shared by everyone in this file.</p><div class="grid">${appKeysFor(x).map(k => fieldHTML('a', k, A[k][0] + (OPTIONAL_APP.includes(k) ? ' — optional' : ''), A[k][1], x.app[k])).join('')}</div></div>` : ''}`;
+}
+
+/* ---------- forms ---------- */
+function vForms() {
+  const x = X, t = CT[x.type], iss = issues(x, x.rep), appMiss = appKeysFor(x).filter(k => !OPTIONAL_APP.includes(k) && !av(x, k));
+  return `<div class="cols"><div>${x.people.map(p => `<div class="panel"><h2>${esc(pname(p))}</h2><p class="mute">${p.role === 'dep' ? esc(p.rel) : ROLE[p.role]}${adult(p) ? '' : ' · under 18'}</p>${formsFor(x, p).map(fm => { const m = missing(p, fm.req), pc = Math.round(100 * (fm.req.length - m.length) / fm.req.length); return `<div style="margin-top:14px"><div class="row sp"><h3>${esc(fm.code)} · ${esc(fm.t)}</h3><span class="tag ${pc === 100 ? 'ok' : 'warn'}">${pc}%</span></div><div class="meter"><i style="width:${pc}%"></i></div><p class="mute" style="margin:0">${fm.ch === 'portal' ? 'IRCC portal web form — the package includes a fill sheet; the applicant signs by typing their name in the portal.' : fm.ch === 'online' ? 'Online application — the package includes a fill sheet.' : 'Signed by the client through Landed’s email signing.'}${m.length ? ' Missing: ' + m.map(k => esc(PL[k])).join(', ') + '.' : ''}</p></div>`; }).join('')}</div>`).join('')}</div>
+<div>${t.irb ? stagePanel() : ''}<div class="panel"><h2>Validation</h2>${iss.length ? `<ul class="issues">${iss.map(([c, m]) => `<li><span class="${c}">${c === 'err' ? 'Error' : 'Check'}</span> ${esc(m)}</li>`).join('')}</ul>` : '<p><span class="tag ok">No issues found</span></p>'}${appMiss.length ? `<p class="mute">Application details missing: ${appMiss.map(k => esc(A[k][0])).join(', ')}.</p>` : ''}<p class="mute">Checks catch common mistakes. They don’t replace your review.</p></div>
+<div class="panel"><h2>Supporting documents</h2>${t.docs.map(d => `<label class="check"><input type="checkbox" data-doc="${esc(d)}" ${x.docs[d] ? 'checked' : ''}><span>${esc(d)}</span></label>`).join('')}<p class="mute">${t.docs.filter(d => x.docs[d]).length} of ${t.docs.length} collected</p></div></div></div>`;
+}
+function stagePanel() {
+  const x = X, ok = IRBOK(x.rep.role), irb = x.stage === 'irb';
+  return `<div class="panel ${irb && !ok && !x.transfer ? 'notice' : ''}"><h2>Claim stage</h2>
+<div class="row" style="margin:8px 0"><span class="tag ${irb ? '' : 'ok'}">1 · IRCC stage</span><span class="tag ${irb ? 'warn' : ''}">2 · Referred to the IRB</span></div>
+${!irb ? `<p class="mute">You’re preparing the online claim for IRCC. ${ok ? 'Your licence also covers the IRB hearing stage.' : `As an ${esc(x.rep.role)}, you can prepare and submit this stage. The hearing stage needs an RCIC-IRB, a lawyer or another authorized representative.`}</p><button id="toIrb">Mark as referred to the IRB</button>`
+    : ok ? `<p class="mute">The claim is with the IRB. Your licence (${esc(x.rep.role)}) lets you continue representing the client.</p><button id="toIrcc">Back to IRCC stage</button>`
+      : x.transfer ? `<p>Representation before the IRB transferred to <b>${esc(x.transfer)}</b>. Landed keeps the file history; share the package with them.</p><button id="toIrcc">Back to IRCC stage</button>`
+        : `<p>As an ${esc(x.rep.role)}, you can’t represent this client before the IRB. Transfer the file or bring in an authorized representative, and tell the client in writing.</p><label>Authorized representative taking over<input id="xfer" placeholder="Name, licence class and number"></label><div class="row" style="margin-top:8px"><button class="pri" id="doXfer">Record transfer</button><button id="toIrcc">Back to IRCC stage</button></div>`}</div>`;
+}
+
+/* ---------- agreement ---------- */
+function vAgreement() {
+  const x = X, c = contact(x), n = pname(c), rsOk = x.rs[c.id + ':Service agreement'];
+  return `<div class="cols"><div class="panel"><h2>Service agreement</h2><p class="mute">Built from the file. Check it against section 24 of the CICC Code of Professional Conduct (or your law society’s rules).</p>
+<label>Fee (CAD, before tax)<input id="fee" value="${esc(x.fee)}" inputmode="decimal"></label><label style="margin-top:10px">Payment schedule<input id="sched" value="${esc(x.sched)}"></label><label style="margin-top:10px">Disbursements<input id="disb" value="${esc(x.disb)}"></label>
+<p class="mute" style="margin-top:12px">Representative on file: <b>${esc(x.rep.name || '—')}</b>. Changing these terms after a client signs asks them to sign again.</p></div>
+<div class="doc"><h3 style="margin-top:0">Service Agreement</h3>${agreementSections(x, x.rep).map(s => `<h3>${esc(s.h)}</h3><p>${esc(s.p)}</p>`).join('')}
+<div class="sigbox"><div>${c.req?.status === 'signed' ? '<p><b>Signed electronically</b></p>' : '<div style="height:56px"></div>'}Client: ${esc(n)}</div><div>${rsOk ? '<p><b>Signed electronically</b></p>' : '<div style="height:56px"></div>'}Representative: ${esc(x.rep.name || '—')}</div></div></div></div>`;
+}
+
+/* ---------- signatures ---------- */
+const ST = { signed: ['ok', 'Signed'], sent: ['warn', 'Waiting'], changed: ['warn', 'Changed since sent — send again'], expired: ['warn', 'Link expired'] };
+function vSign() {
+  const x = X, ad = x.people.filter(adult), portal = [...new Set(x.people.flatMap(q => formsFor(x, q).filter(fm => fm.ch === 'portal').map(fm => fm.code)))];
+  const rd = repDocs(x), repDone = rd.every(([q, fm]) => x.rs[q.id + ':' + fm.code]), mine = ME.user.id === x.ownerId;
+  return `<div class="cols"><div><div class="panel"><h2>Client signatures</h2><p class="mute">Each adult gets one email with a personal link. They read everything on one page, sign once and agree. No account, no download.</p>
+<table class="stack"><thead><tr><th>Person</th><th>Signs in Landed</th><th>Status</th><th></th></tr></thead><tbody>${ad.map(q => { const R = q.req || {}, [cls, lab] = ST[R.status] || ['', 'Not sent']; return `<tr><td><b>${esc(pname(q))}</b><br><span class="mute">${esc(pv(q, 'email') || 'no email yet')}</span></td><td>${esign(x, q).map(fm => esc(fm.code)).join(', ')}</td><td><span class="tag ${cls}">${lab}${R.status === 'sent' && R.rem ? ` · ${R.rem} reminder${R.rem > 1 ? 's' : ''}` : ''}</span>${R.viewedAt && R.status === 'sent' ? '<br><span class="mute">Opened</span>' : ''}</td><td>${R.status === 'signed' ? `<a href="/api/files/${x.id}/people/${q.id}/signed.pdf" target="_blank" rel="noopener">Signed copy</a> <button data-revoke="${q.id}">Re-request</button>` : R.status === 'sent' || R.status === 'expired' ? `<button data-remind="${q.id}">Send new link</button> <button data-revoke="${q.id}">Cancel</button>` : `<button class="pri" data-send="${q.id}" ${pv(q, 'email') ? '' : 'disabled'}>Send</button>`}</td></tr>`; }).join('')}</tbody></table>
+${ad.some(q => !pv(q, 'email')) ? '<p class="mute">Add an email in Intake to send a signing link.</p>' : ''}
+<p class="mute">Email language: <select id="lang" style="width:auto;display:inline-block;min-height:36px;padding:4px 8px">${LANGS.map(o => `<option ${x.lang === o ? 'selected' : ''}>${o}</option>`).join('')}</select></p>
+${flash.devLink ? `<div class="dev"><b>Email isn’t set up on this server</b>, so here is the signing link to open or share yourself:<br><a href="${esc(flash.devLink)}" target="_blank" rel="noopener">${esc(flash.devLink)}</a></div>` : ''}</div>
+${portal.length ? `<div class="panel notice"><h3>Signed in the IRCC portal</h3><p>${portal.map(esc).join(', ')} are web forms. IRCC asks each applicant to sign them by typing their name in the portal. Landed’s email tells the client what to expect, in their language.</p></div>` : ''}
+<div class="panel"><h2>Your signature</h2>${!mine ? `<p class="mute">Only the representative on this file (${esc(x.rep.name || '—')}) can sign as representative.</p>` : ME.hasSignature ? (repDone ? `<p><span class="tag ok">Signed</span> ${rd.length} document${rd.length > 1 ? 's' : ''}.</p>` : `<p class="mute">Goes on ${rd.map(([q, fm]) => esc(fm.code) + ' (' + esc(pname(q)) + ')').join(', ')}.</p><button class="pri" id="repSign">Sign as representative</button>`) : '<p class="mute">Add your signature in your <a href="#profile">profile</a> first.</p>'}</div>
+<div class="panel"><div class="row sp"><h2>Audit trail</h2><a href="/api/files/${x.id}/audit.pdf">Download PDF</a></div>${x.log?.length ? `<ul class="mute issues">${x.log.slice(0, 40).map(l => `<li>${esc(new Date(l.t).toLocaleString())} — ${esc(l.m)}</li>`).join('')}</ul>` : '<p class="mute">Nothing logged yet.</p>'}</div></div>
+<div><div class="panel"><h3>How it works</h3><ol style="padding-left:20px"><li>Press <b>Send</b> for each adult.</li><li>They get one email with a personal link, in their language.</li><li>They read their documents on one page, type their name, draw their signature and agree.</li><li>Landed stores a signed PDF with a certificate of completion (time, IP address, device, content fingerprint) and emails a copy to both of you.</li><li>If you change their information afterwards, the signature is marked out of date and you send a new link.</li></ol><p class="mute">Export stays locked until everyone has signed the current version.</p></div></div></div>`;
+}
+
+/* ---------- review ---------- */
+function vReview() {
+  const x = X, rd = readiness(x, x.rep);
+  const rows = x.people.flatMap(p => Object.entries(p.c).map(([k, c]) => [p.id, 'p', k, pname(p), PL[k], c])).concat(Object.entries(x.app).map(([k, c]) => ['', 'a', k, 'Application', A[k][0], c]));
+  return `<div class="panel notice"><h2>Your responsibility</h2><p>Landed uses AI to read documents and pre-fill forms. AI can misread names, numbers and dates. As the authorized representative, you must check every value against the original documents before anything is signed or submitted.</p>
+<label class="check"><input type="checkbox" id="disc" ${x.disc ? 'checked' : ''}><span>I am authorized to represent these clients and I will verify all information before submission.</span></label></div>
+<div class="cols"><div class="panel"><div class="row sp"><h2>Verify each value</h2>${unverified(x) ? '<button id="verifyAll">Verify all shown</button>' : ''}</div>${rows.length ? `<table class="stack"><thead><tr><th>Person</th><th>Field</th><th>Value</th><th>Source</th><th></th></tr></thead><tbody>${rows.map(([pid, sc, k, who, l, c]) => `<tr><td>${esc(who)}</td><td>${esc(l)}</td><td><b>${esc(c.v)}</b></td><td>${esc(c.src)}</td><td>${c.ok ? '<span class="tag ok">verified</span>' : `<button data-ok="${sc}:${pid}:${k}">Verify</button>`}</td></tr>`).join('')}${x.people.flatMap(p => p.travel.map((r, i) => `<tr><td>${esc(pname(p))}</td><td>Travel: ${esc(r.dir)}</td><td><b>${esc(r.date)} · ${esc(r.country)}</b></td><td>${esc(r.src)}</td><td>${r.ok ? '<span class="tag ok">verified</span>' : `<button data-tv="${p.id}:${i}">Verify</button>`}</td></tr>`)).join('')}</tbody></table>` : '<p class="mute">No values yet.</p>'}</div>
+<div class="panel"><h2>Ready to export?</h2><ul class="issues" style="list-style:none;padding:0">
+<li>${rd.disc ? '✓' : '✗'} Responsibility confirmed</li><li>${rd.unv ? '✗ ' + rd.unv + ' values to verify' : '✓ All values verified'}</li><li>${rd.miss.length ? '✗ Missing: ' + rd.miss.slice(0, 6).map(esc).join('; ') + (rd.miss.length > 6 ? ` and ${rd.miss.length - 6} more` : '') : '✓ All required fields filled'}</li><li>${rd.repMissing.length ? '✗ Profile incomplete' : '✓ Practitioner profile complete'}</li><li>${rd.errs ? '✗ ' + rd.errs + ' validation error' + (rd.errs > 1 ? 's' : '') : '✓ No validation errors'}</li><li>${rd.unsigned.length ? '✗ Not signed yet: ' + rd.unsigned.map(esc).join(', ') : '✓ All clients signed'}</li><li>${rd.repDone ? '✓ You signed' : '✗ Your signature pending'}</li></ul>
+<div class="row"><button class="pri" id="exp" ${rd.ready ? '' : 'disabled'}>Download application package</button></div><p class="mute" id="expNote">${x.exported ? 'Last exported ' + esc(new Date(x.exportedAt).toLocaleString()) + '. ' : ''}The package is a ZIP with a fill sheet for every form, each person’s signed documents with certificates, their uploaded documents, travel history, the checklist and the audit trail.</p></div></div>`;
+}
+
+/* ---------- profile, security, team ---------- */
+function vProfile() {
+  const r = ME.rep;
+  return `<div class="panel"><h2>Your practitioner profile</h2><p class="mute">Filled once, reused on every Use of a Representative form and service agreement.</p>
+<div class="grid"><label>Licence class<select data-rep="role">${ROLES.map(o => `<option ${r.role === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label>${[['name', 'Full name'], ['lic', 'Licence / membership number'], ['firm', 'Firm or business name'], ['addr', 'Business address'], ['phone', 'Phone'], ['email', 'Email']].map(([k, l]) => `<label>${l}<input data-rep="${k}" value="${esc(r[k])}" ${k === 'email' ? 'type="email"' : ''}></label>`).join('')}</div>
+<p class="mute" style="margin-top:10px">${repMissing(r).length ? 'Still needed: ' + repMissing(r).map(k => ({ name: 'full name', lic: 'licence number', firm: 'firm name', addr: 'business address', phone: 'phone', email: 'email' }[k])).join(', ') + '.' : '<span class="tag ok">Profile complete</span>'}</p>
+<h3 style="margin-top:18px">Your signature</h3>${ME.signature ? `<p class="mute">Saved signature:</p><img src="${esc(ME.signature)}" alt="Your saved signature" style="height:60px;background:#fff;border-radius:6px;padding:4px">` : ''}<p class="mute">${ME.signature ? 'Draw a new one to replace it:' : 'Draw your signature:'}</p><canvas class="pad" id="pad-rep" aria-label="Signature pad"></canvas><div class="row" style="margin-top:8px"><button data-clear="rep">Clear</button><button class="pri" id="saveRep">Save signature</button></div></div>`;
+}
+function vSecurity() {
+  return `<div class="cols"><div class="panel"><h2>Change password</h2><form id="fPw"><label>Current password<input id="pwCur" type="password" autocomplete="current-password" required></label><label style="margin-top:10px">New password (12+ characters)<input id="pwNew" type="password" autocomplete="new-password" required></label><button class="pri" style="margin-top:14px">Change password</button></form></div>
+<div class="panel"><h2>2-step verification</h2>${ME.user.totp ? `<p><span class="tag ok">On</span> You’re asked for a code from your authenticator app when you sign in.</p><form id="fTotpOff"><label>Password to turn it off<input id="totpPw" type="password" autocomplete="current-password" required></label><button style="margin-top:12px">Turn off</button></form>`
+    : flash.totp ? `<p>Scan this QR code with Google Authenticator, Microsoft Authenticator, 1Password or Authy, then enter the 6-digit code.</p><img class="qr" src="${flash.totp.qr}" alt="QR code for your authenticator app"><p class="mute">Can’t scan? Enter this key: <code>${esc(flash.totp.secret)}</code></p><form id="fTotpOn"><label>6-digit code<input id="totpCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label><button class="pri" style="margin-top:12px">Turn on</button></form>`
+      : '<p>Protect client files with a code from your phone in addition to your password. Strongly recommended.</p><button class="pri" id="totpSetup">Set up 2-step verification</button>'}</div></div>`;
+}
+function vTeam() {
+  if (!TEAM) return '<p class="mute">Team is available to the firm owner.</p>';
+  return `<div class="cols"><div class="panel"><h2>People in ${esc(ME.firm.name)}</h2><table class="stack"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>2-step</th><th></th></tr></thead><tbody>${TEAM.users.map(u => `<tr><td>${esc(u.name || '—')}</td><td>${esc(u.email)}</td><td>${u.role === 'owner' ? 'Owner' : 'Member'}${u.disabled ? ' · <b>turned off</b>' : ''}</td><td>${u.totp ? '<span class="tag ok">on</span>' : '<span class="tag warn">off</span>'}</td><td>${u.id !== ME.user.id ? `<button data-dis="${u.id}">${u.disabled ? 'Turn on' : 'Turn off'}</button>` : ''}</td></tr>`).join('')}</tbody></table>
+${TEAM.invites.length ? `<p class="mute">Pending invitations: ${TEAM.invites.map(i => esc(i.email)).join(', ')}</p>` : ''}</div>
+<div class="panel"><h2>Invite someone</h2><p class="mute">Members can open and work on every file in the firm.</p><form id="fInviteTeam"><label>Email<input id="invEmail" type="email" required></label><button class="pri" style="margin-top:12px">Send invitation</button></form>${flash.invite ? `<div class="dev">Email isn’t set up, so share this invitation link yourself:<br>${esc(flash.invite)}</div>` : ''}</div></div>`;
+}
+
+/* ---------- render ---------- */
+const VIEWS = { intake: vIntake, forms: vForms, agreement: vAgreement, sign: vSign, review: vReview };
+let lastView = '';
+function render() {
+  if (!ME) return route();
+  const h = location.hash;
+  if (h !== lastView) { lastView = h; scrollTo(0, 0); }
+  const v = X ? currentStep() : h === '#profile' ? 'profile' : h === '#security' ? 'security' : h === '#team' ? 'team' : 'home';
+  band(v);
+  const html = X ? (VIEWS[v] || vIntake)() : v === 'profile' ? vProfile() : v === 'security' ? vSecurity() : v === 'team' ? vTeam() : vHome();
+  const focusId = document.activeElement?.id;
+  $('#main').innerHTML = `<div class="view">${html}</div>`;
+  if (focusId && focusId !== 'q') document.getElementById(focusId)?.focus?.();
+  document.querySelectorAll('canvas.pad').forEach(initPad);
+  labelStackCells();
+}
+function labelStackCells() {
+  for (const c of document.querySelectorAll('.stack td:not([data-l])')) { let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan; c.dataset.l = c.closest('table').rows[0].cells[i]?.textContent || ''; }
+}
+
+/* ---------- signature pad ---------- */
+function initPad(c) {
+  const r = c.getBoundingClientRect(), d = devicePixelRatio || 1;
+  c.width = r.width * d; c.height = r.height * d;
+  const x = c.getContext('2d'); x.scale(d, d); x.lineWidth = 2.2; x.lineCap = 'round'; x.strokeStyle = '#0b1530';
+  let on = false; c.dataset.ink = '';
+  const p = e => { const b = c.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+  c.onpointerdown = e => { on = true; c.setPointerCapture(e.pointerId); x.beginPath(); x.moveTo(...p(e)); };
+  c.onpointermove = e => { if (!on) return; x.lineTo(...p(e)); x.stroke(); c.dataset.ink = '1'; };
+  c.onpointerup = c.onpointercancel = () => { on = false; };
+}
+
+/* ---------- events ---------- */
+const main = $('#main');
+main.addEventListener('input', e => {
+  const t = e.target;
+  if (t.id === 'q') { filt.q = t.value; const pos = t.selectionStart; render(); const q = $('#q'); q.focus(); q.setSelectionRange(pos, pos); return; }
+  if (!X) return;
+  const d = t.dataset;
+  if (d.p !== undefined) { const p = X.people[pi]; p.c[d.p] = { v: t.value, src: 'typed', ok: true }; changed(); }
+  else if (d.a !== undefined) { X.app[d.a] = { v: t.value, src: 'typed', ok: true }; changed(); }
+  else if (d.t !== undefined && t.tagName === 'INPUT') { const r = X.people[pi].travel[d.t]; r[d.k] = t.value; r.ok = true; changed(); }
+  else if (['fee', 'sched', 'disb'].includes(t.id)) { X[t.id] = t.value; changed(); }
+});
+main.addEventListener('change', guard(async e => {
+  const t = e.target, d = t.dataset;
+  if (d.rep) { const rep = { ...ME.rep, [d.rep]: t.value.trim() }; ME = await api('PUT', '/me/profile', rep); toast('Profile saved.'); return render(); }
+  if (!X) return;
+  if (d.p !== undefined) { const p = X.people[pi]; const v = t.value.trim(); if (v) p.c[d.p] = { v: d.p === 'sex' ? v.toUpperCase() : v, src: 'typed', ok: true }; else delete p.c[d.p]; changed(); render(); }
+  else if (d.a !== undefined) { const v = t.value.trim(); if (v) X.app[d.a] = { v, src: 'typed', ok: true }; else delete X.app[d.a]; changed(); render(); }
+  else if (d.t !== undefined) { const r = X.people[pi].travel[d.t]; r[d.k] = t.value; r.ok = true; changed(); render(); }
+  else if (d.doc) { X.docs[d.doc] = t.checked; changed(); render(); }
+  else if (d.dt) { X = await api('PATCH', `/files/${X.id}/docs/${d.dt}`, { docType: t.value }); render(); }
+  else if (t.id === 'rel') { X.people[pi].rel = t.value; changed(); render(); }
+  else if (['fee', 'sched', 'disb'].includes(t.id)) { X[t.id] = t.value.trim(); changed(); render(); }
+  else if (t.id === 'lang') { X.lang = t.value; changed(); }
+  else if (t.id === 'disc') { X.disc = t.checked; changed(); render(); }
+  else if (t.id === 'up') {
+    const p = X.people[pi], type = $('#upType').value;
+    const filesSel = [...t.files];
+    for (const [i, file] of filesSel.entries()) {
+      setSaving(`Uploading ${i + 1} of ${filesSel.length}…`);
+      const fd = new FormData(); fd.append('personId', p.id); fd.append('docType', /stamp/i.test(file.name) ? 'Passport stamps' : type); fd.append('file', file);
+      await saveNow();
+      X = await api('POST', `/files/${X.id}/docs`, fd);
+    }
+    setSaving('Uploaded'); render();
+  }
+}));
+
+main.addEventListener('click', guard(async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const d = b.dataset;
+  if (d.cat) { filt.cat = d.cat; return render(); }
+  if (d.where) { filt.where = d.where; return render(); }
+  if (d.new) { const f = await api('POST', '/files', { type: d.new, where: d.w }); X = f; pi = 0; return go(`#/files/${f.id}/intake`); }
+  if (d.open) { pi = 0; return go(`#/files/${d.open}/intake`); }
+  if (d.del) { if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Tap again to delete'; return; } await api('DELETE', `/files/${d.del}`); toast('File deleted.'); return route(); }
+  if (b.id === 'sample') { const f = await api('POST', '/files/sample'); X = f; pi = 0; return go(`#/files/${f.id}/intake`); }
+  if (b.id === 'saveRep') { const c = $('#pad-rep'); if (!c.dataset.ink) return toast('Draw your signature first.', true); ME = await api('PUT', '/me/signature', { dataUrl: c.toDataURL('image/png') }); toast('Signature saved.'); return render(); }
+  if (d.clear) return initPad($('#pad-' + d.clear));
+  if (b.id === 'totpSetup') { flash.totp = await api('POST', '/me/totp/setup'); return render(); }
+  if (d.dis) { await api('POST', `/team/${d.dis}/disable`); TEAM = await api('GET', '/team'); return render(); }
+  if (!X) return;
+  if (d.pi) { pi = +d.pi; flash.unclear = null; flash.ex = ''; return render(); }
+  if (b.id === 'addP') { X.people.push({ id: uid(), role: 'dep', rel: 'Spouse or partner', c: {}, travel: [], req: {} }); pi = X.people.length - 1; changed(); return render(); }
+  if (b.id === 'rmP') { if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Tap again to remove'; return; } X.people.splice(pi, 1); pi = 0; changed(); return render(); }
+  if (b.id === 'toIrb') { X.stage = 'irb'; changed(); return render(); }
+  if (b.id === 'toIrcc') { X.stage = ''; X.transfer = ''; changed(); return render(); }
+  if (b.id === 'doXfer') { const v = $('#xfer').value.trim(); if (!v) return $('#xfer').focus(); X.transfer = v; changed(); return render(); }
+  if (d.vf) { const [sc, k] = d.vf.split(':'); const c = sc === 'a' ? X.app[k] : X.people[pi].c[k]; if (c) c.ok = true; changed(); return render(); }
+  if (b.id === 'extract') {
+    await saveNow();
+    const p = X.people[pi], todo = X.documents.filter(q => q.personId === p.id && q.status !== 'read');
+    b.disabled = true; let n = 0; const unclear = [];
+    for (const [i, doc] of todo.entries()) {
+      $('#exNote').innerHTML = `<span class="spin"></span> Reading ${i + 1} of ${todo.length}: ${esc(doc.name)}…`;
+      try { const r = await api('POST', `/files/${X.id}/docs/${doc.id}/read`); X = r.file; n += r.read.count; unclear.push(...r.read.unclear.map(u => `${doc.name}: ${u}`)); }
+      catch (ex) { unclear.push(`${doc.name}: ${ex.message}`); X = await api('GET', `/files/${X.id}`); }
+    }
+    flash.ex = `${n} values added. Check the pink fields against the documents.`; flash.unclear = unclear; return render();
+  }
+  if (d.ddel) { if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Tap again'; return; } await saveNow(); X = await api('DELETE', `/files/${X.id}/docs/${d.ddel}`); return render(); }
+  if (b.id === 'addT') { X.people[pi].travel.push({ date: '', country: '', dir: 'entry', port: '', src: 'typed', ok: true }); changed(); return render(); }
+  if (d.tdel) { X.people[pi].travel.splice(+d.tdel, 1); changed(); return render(); }
+  if (d.tok) { X.people[pi].travel[d.tok].ok = true; changed(); return render(); }
+  if (d.ok) { const [sc, pid, k] = d.ok.split(':'); const c = sc === 'a' ? X.app[k] : X.people.find(p => p.id === pid).c[k]; c.ok = true; changed(); return render(); }
+  if (d.tv) { const [pid, i] = d.tv.split(':'); X.people.find(p => p.id === pid).travel[+i].ok = true; changed(); return render(); }
+  if (b.id === 'verifyAll') { if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'I checked every value against the documents — confirm'; return; } for (const p of X.people) { for (const c of Object.values(p.c)) c.ok = true; for (const r of p.travel) r.ok = true; } for (const c of Object.values(X.app)) c.ok = true; changed(); return render(); }
+  if (d.send || d.remind) {
+    await saveNow();
+    const r = await api('POST', `/files/${X.id}/people/${d.send || d.remind}/${d.send ? 'sign' : 'remind'}`, { lang: X.lang || 'English' });
+    X = r.file; flash.devLink = ME.features.email ? null : r.devLink; toast(ME.features.email ? 'Signing link emailed.' : 'Signing link created.'); return render();
+  }
+  if (d.revoke) { X = await api('POST', `/files/${X.id}/people/${d.revoke}/revoke`); return render(); }
+  if (b.id === 'repSign') { await saveNow(); X = await api('POST', `/files/${X.id}/rep-sign`); toast('Signed as representative.'); return render(); }
+  if (b.id === 'exp') {
+    await saveNow(); b.disabled = true; $('#expNote').innerHTML = '<span class="spin"></span> Building the package…';
+    const res = await api('POST', `/files/${X.id}/export`, {}, { raw: true });
+    const blob = await res.blob();
+    const name = decodeURIComponent((res.headers.get('content-disposition') || '').match(/filename="([^"]+)"/)?.[1] || 'application.zip');
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    X = await api('GET', `/files/${X.id}`); return render();
+  }
+}));
+$('#band').addEventListener('click', guard(async e => {
+  if (e.target.id !== 'logout') return;
+  await saveNow(); await api('POST', '/auth/logout'); ME = null; X = null; LIST = null; go('#login');
+}));
+
+route();

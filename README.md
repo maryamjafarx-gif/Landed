@@ -1,27 +1,41 @@
 # Landed — IRCC form studio
 
-A working tool for licensed Canadian immigration representatives (RCICs, lawyers, Québec notaries, Ontario paralegals) to prepare IRCC applications from intake to a signed, export-ready package.
+A secure web app for licensed Canadian immigration representatives (RCICs, lawyers, Québec notaries, Ontario paralegals) to prepare IRCC applications: intake → forms → service agreement → client e-signatures → review → export.
 
-## Prototype
+**To deploy it for your firm, follow [docs/SETUP.md](docs/SETUP.md).**
 
-`prototype/index.html` is a single-file, no-build prototype. Open it in a browser. Data is kept in the browser's `localStorage`.
+## Features
 
-### What it covers
+- **27 application types**: visit, study, work, permanent residence, family sponsorship, humanitarian, refugee and citizenship/PR status, each inside or outside Canada. Each type has its forms (IMM 5257, 1294, 5710, 0008, 1344, CIT 0002…) and its supporting-document checklist.
+- **Client files** with one tab per person (principal applicant, sponsor, family members), personal details, travel history and application details. Files save automatically and handle concurrent editing.
+- **Encrypted document uploads** (JPEG, PNG, WebP, PDF) and **AI reading** with Claude. The passport MRZ is checked against its check digits, and anything unclear is flagged. AI-read values stay pink until verified.
+- **Validation**: passport expiry, status expiry and restoration window, 60-day invitation-to-apply deadline, citizenship physical presence, PR residency obligation, PAL reminder, IRB licence-class check, CICC licence format.
+- **Service agreement** built from the file.
+- **Built-in e-signing**: a personal email link in 9 languages, signing on one page on a phone, a signed PDF with a certificate of completion, and copies emailed to both parties. Signatures become invalid if the signed data changes. Representative signature included.
+- **Export gate** and a **ZIP package**: a fill sheet per form, signed packets, uploaded documents, travel history CSV, checklist, audit trail PDF and data.json.
+- **Firm accounts**: owner and members, email invitations, password reset, 2-step verification (TOTP), account lockout.
+- **Security**: AES-256-GCM encryption at rest, Argon2id passwords, CSRF protection plus SameSite cookies, strict CSP and HSTS, rate limits, firm isolation, and a hash-chained audit log.
 
-- **Catalogue of 27 application types**: visit, study, work, permanent residence, family sponsorship, humanitarian, refugee and protection, and citizenship/PR status, each inside or outside Canada. Every type lists the forms it needs (e.g. IMM 5257, IMM 1294, IMM 5710, IMM 0008, IMM 1344, CIT 0002) and the supporting documents.
-- **Five-step client file**:
-  1. **Intake**: one tab per person (principal applicant, sponsor, family members), with document photo upload, AI reading of the photos into fields, personal details, travel history and application details.
-  2. **Forms**: how complete each form is for each person, what's missing, and how it's submitted (PDF, IRCC portal or online).
-  3. **Agreement**: a client–representative service agreement built from the file.
-  4. **Signatures**: email signing for each adult (simulated), a preview of what the client sees on their phone, the representative's signature and an audit trail.
-  5. **Review & export**: a responsibility statement, a check of every value and an export gate.
-- **Validation**: passport expiry, status expiry and the 90-day restoration window, the 60-day deadline after an invitation to apply, citizenship physical presence (1,095 days), the PR residency obligation (730 days), the PAL reminder, the IRB-stage licence check for RCIC L2, and the CICC licence number format.
-- **Practitioner profile**: licence class, details and a saved signature, reused on IMM 5476 and agreements.
-- **Sample file**: an in-Canada spousal sponsorship to try the whole flow.
+## Run locally
 
-### Limits of the prototype
+Needs Node 20+ and PostgreSQL 14+.
 
-- AI reading of documents uses the Claude artifact runtime (`window.claude`). In a plain browser it is turned off, and values are typed in by hand.
-- No real emails are sent. Signing is simulated in the page.
-- Export shows a preview of the package. It does not yet write the official IRCC PDFs.
-- Form numbers and submission channels change. Check them against current IRCC instructions.
+```bash
+npm install
+cp .env.example .env     # set MASTER_KEY (npm run gen-key) and DATABASE_URL
+npm run dev              # http://localhost:3000
+npm test                 # API tests (uses the landed_test database)
+```
+
+Without SMTP settings, emails are printed to the server log and signing links appear on screen. Without `ANTHROPIC_API_KEY`, AI reading is turned off and values are typed in by hand.
+
+## Layout
+
+```
+server/            Express API (auth, files, signing), PDF, email, AI, crypto, storage, audit
+server/migrations/ SQL schema
+public/            Web app (index.html, app.js), client signing page (sign.html, sign.js)
+public/shared/     Catalogue and rules shared by browser and server
+prototype/         The original single-file prototype
+docs/SETUP.md      Deployment guide
+```
