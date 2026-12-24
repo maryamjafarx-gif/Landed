@@ -30,6 +30,7 @@ button{font:600 15px ui-sans-serif,system-ui,sans-serif;min-height:44px;padding:
 button.pri{background:var(--band);color:#fff;border-color:var(--band)}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]) button.pri{background:#2b4fa8;border-color:#2b4fa8}}:root[data-theme=dark] button.pri{background:#2b4fa8;border-color:#2b4fa8}
 button:disabled{opacity:.45;cursor:not-allowed}
+a.btn{display:inline-flex;align-items:center;font:600 15px ui-sans-serif,system-ui,sans-serif;min-height:44px;padding:0 16px;border-radius:8px;text-decoration:none}a.btn.pri{background:var(--band);color:#fff}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.sp{justify-content:space-between}
 .mute{color:var(--mute);font-size:14px}
 .tag{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:99px;border:1px solid var(--line);white-space:nowrap}
