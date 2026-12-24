@@ -234,9 +234,10 @@ function vIntake() {
   const unread = mine.filter(d => d.status !== 'read');
   return `<div class="ptabs">${x.people.map((q, i) => `<button class="${q === p ? 'on' : ''}" data-pi="${i}">${esc(pname(q))}<br><span style="font-size:12px;font-weight:500">${q.role === 'dep' ? esc(q.rel || 'Family member') : ROLE[q.role]}</span></button>`).join('')}${t.deps ? '<button id="addP">+ Add family member</button>' : ''}</div>
 ${p.role === 'dep' ? `<div class="panel row sp"><label style="flex:1">Relationship to principal applicant<select id="rel">${REL.map(r => `<option ${p.rel === r ? 'selected' : ''}>${r}</option>`).join('')}</select></label><button id="rmP">Remove this person</button></div>` : ''}
-<div class="panel"><h2>Documents for ${esc(pname(p))}</h2><p class="mute">Upload photos or scans of passports, stamps, certificates and test results (JPEG, PNG, WebP or PDF). Files are encrypted on the server. ${ME.features.ai ? 'AI reads them into the fields below for you to check.' : 'AI reading is turned off on this server — type the values below.'}</p>
+<div class="panel"><h2>Documents for ${esc(pname(p))}</h2><p class="mute">Upload photos or scans of passports, stamps, certificates and test results (JPEG, PNG, WebP or PDF). Files are encrypted on the server. ${ME.features.ai ? 'Landed reads each one as soon as it’s uploaded and fills in the fields below for you to check.' : ''}</p>
+${!ME.features.ai ? '<div class="notice" style="margin:10px 0"><b>Automatic reading is off on this server.</b> Uploads are stored safely, but nothing reads them, so type the details in the fields below. To turn reading on, the server needs a Claude API key (see docs/SETUP.md → Claude API key).</div>' : ''}
 <div class="drop"><label class="row" style="justify-content:center;gap:12px;color:inherit">Type of document <select id="upType" style="width:auto">${DOC_TYPES.map(o => `<option>${o}</option>`).join('')}</select></label><input type="file" id="up" accept="image/jpeg,image/png,image/webp,application/pdf" multiple aria-label="Upload documents" style="margin-top:10px"></div>
-<div class="thumbs">${mine.map(d => `<div class="thumb">${d.mime.startsWith('image/') ? `<a href="/api/files/${x.id}/docs/${d.id}" target="_blank" rel="noopener"><img src="/api/files/${x.id}/docs/${d.id}" alt="${esc(d.type)}" loading="lazy"></a>` : `<a href="/api/files/${x.id}/docs/${d.id}" target="_blank" rel="noopener" style="text-decoration:none"><div class="pdf">PDF</div></a>`}<select data-dt="${d.id}" aria-label="Document type">${DOC_TYPES.map(o => `<option ${d.type === o ? 'selected' : ''}>${o}</option>`).join('')}</select><div style="margin-top:4px;overflow-wrap:anywhere">${esc(d.name)}</div><div class="row sp" style="margin-top:4px"><span class="tag ${d.status === 'read' ? 'ok' : d.status === 'failed' ? 'warn' : ''}">${{ read: 'Read ✓', failed: 'Not read', reading: 'Reading…', not_read: 'Not read yet' }[d.status] || esc(d.status)}</span><button class="linkbtn" data-ddel="${d.id}">Delete</button></div></div>`).join('')}</div>
+<div class="thumbs">${mine.map(d => `<div class="thumb">${d.mime.startsWith('image/') ? `<a href="/api/files/${x.id}/docs/${d.id}" target="_blank" rel="noopener"><img src="/api/files/${x.id}/docs/${d.id}" alt="${esc(d.type)}" loading="lazy"></a>` : `<a href="/api/files/${x.id}/docs/${d.id}" target="_blank" rel="noopener" style="text-decoration:none"><div class="pdf">PDF</div></a>`}<select data-dt="${d.id}" aria-label="Document type">${DOC_TYPES.map(o => `<option ${d.type === o ? 'selected' : ''}>${o}</option>`).join('')}</select><div style="margin-top:4px;overflow-wrap:anywhere">${esc(d.name)}</div><div class="row sp" style="margin-top:4px"><span class="tag ${d.status === 'read' ? 'ok' : d.status === 'failed' ? 'warn' : ''}">${(ME.features.ai ? { read: 'Read ✓', failed: 'Couldn’t read', reading: 'Reading…', not_read: 'Not read yet' } : { read: 'Read ✓', failed: 'Couldn’t read', not_read: 'Uploaded ✓' })[d.status] || esc(d.status)}</span><button class="linkbtn" data-ddel="${d.id}">Delete</button></div></div>`).join('')}</div>
 ${mine.length && ME.features.ai ? `<div class="row" style="margin-top:12px"><button class="pri" id="extract" ${unread.length ? '' : 'disabled'}>${unread.length ? `Read ${unread.length} document${unread.length > 1 ? 's' : ''} with AI` : 'All documents read'}</button><span class="mute" id="exNote">${esc(flash.ex || '')}</span></div>` : ''}
 ${flash.unclear?.length ? `<div class="notice" style="margin-top:12px"><b>Check carefully:</b><ul class="issues">${flash.unclear.map(u => `<li>${esc(u)}</li>`).join('')}</ul></div>` : ''}</div>
 <div class="panel"><h2>${esc(pname(p))} · personal details</h2><p class="mute">Pink outline = read by AI, not yet verified. Typed values count as verified.</p>
@@ -343,6 +344,19 @@ ${TEAM.invites.length ? `<p class="mute">Pending invitations: ${TEAM.invites.map
 <div class="panel"><h2>Invite someone</h2><p class="mute">Members can open and work on every file in the firm.</p><form id="fInviteTeam"><label>Email<input id="invEmail" type="email" required></label><button class="pri" style="margin-top:12px">Send invitation</button></form>${flash.invite ? `<div class="dev">Email isn’t set up, so share this invitation link yourself:<br>${esc(flash.invite)}</div>` : ''}</div></div>`;
 }
 
+/* ---------- reading documents with AI ---------- */
+async function readDocs(todo) {
+  let n = 0; const unclear = [];
+  const note = m => { const el = $('#exNote'); if (el) el.innerHTML = m; else setSaving(m.replace(/<[^>]+>/g, '')); };
+  for (const [i, doc] of todo.entries()) {
+    note(`<span class="spin"></span> Reading ${i + 1} of ${todo.length}: ${esc(doc.name)}…`);
+    try { const r = await api('POST', `/files/${X.id}/docs/${doc.id}/read`); X = r.file; n += r.read.count; unclear.push(...r.read.unclear.map(u => `${doc.name}: ${u}`)); }
+    catch (ex) { unclear.push(`${doc.name}: ${ex.message}`); X = await api('GET', `/files/${X.id}`); }
+  }
+  flash.ex = todo.length ? `${n} value${n === 1 ? '' : 's'} filled in. Check the pink fields against the documents.` : '';
+  flash.unclear = unclear; setSaving(''); render();
+}
+
 /* ---------- step navigation inside a file ---------- */
 function stepNav(v) {
   const i = STEPS.findIndex(st => st[0] === v), prev = STEPS[i - 1], next = STEPS[i + 1];
@@ -408,7 +422,7 @@ main.addEventListener('change', guard(async e => {
   else if (t.id === 'disc') { X.disc = t.checked; changed(); render(); }
   else if (t.id === 'up') {
     const p = X.people[pi], type = $('#upType').value;
-    const filesSel = [...t.files];
+    const filesSel = [...t.files], before = X.documents.map(q => q.id);
     for (const [i, file] of filesSel.entries()) {
       setSaving(`Uploading ${i + 1} of ${filesSel.length}…`);
       const fd = new FormData(); fd.append('personId', p.id); fd.append('docType', /stamp/i.test(file.name) ? 'Passport stamps' : type); fd.append('file', file);
@@ -416,6 +430,7 @@ main.addEventListener('change', guard(async e => {
       X = await api('POST', `/files/${X.id}/docs`, fd);
     }
     setSaving('Uploaded'); render();
+    if (ME.features.ai) { const ids = new Set(before); await readDocs(X.documents.filter(q => q.personId === p.id && !ids.has(q.id))); }
   }
 }));
 
@@ -458,14 +473,8 @@ main.addEventListener('click', guard(async e => {
   if (d.vf) { const [sc, k] = d.vf.split(':'); const c = sc === 'a' ? X.app[k] : X.people[pi].c[k]; if (c) c.ok = true; changed(); return render(); }
   if (b.id === 'extract') {
     await saveNow();
-    const p = X.people[pi], todo = X.documents.filter(q => q.personId === p.id && q.status !== 'read');
-    b.disabled = true; let n = 0; const unclear = [];
-    for (const [i, doc] of todo.entries()) {
-      $('#exNote').innerHTML = `<span class="spin"></span> Reading ${i + 1} of ${todo.length}: ${esc(doc.name)}…`;
-      try { const r = await api('POST', `/files/${X.id}/docs/${doc.id}/read`); X = r.file; n += r.read.count; unclear.push(...r.read.unclear.map(u => `${doc.name}: ${u}`)); }
-      catch (ex) { unclear.push(`${doc.name}: ${ex.message}`); X = await api('GET', `/files/${X.id}`); }
-    }
-    flash.ex = `${n} values added. Check the pink fields against the documents.`; flash.unclear = unclear; return render();
+    b.disabled = true;
+    return readDocs(X.documents.filter(q => q.personId === X.people[pi].id && q.status !== 'read'));
   }
   if (d.ddel) { if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Tap again'; return; } await saveNow(); X = await api('DELETE', `/files/${X.id}/docs/${d.ddel}`); return render(); }
   if (b.id === 'addT') { X.people[pi].travel.push({ date: '', country: '', dir: 'entry', port: '', src: 'typed', ok: true }); changed(); return render(); }
