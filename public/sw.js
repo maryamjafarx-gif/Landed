@@ -2,8 +2,8 @@
 // without a connection. It caches only the app's own code and icons — never
 // client data or anything from /api — and always tries the network first, so
 // updates show up straight away.
-const CACHE = 'landed-shell-v1';
-const SHELL = ['/', '/index.html', '/style.css', '/app.js', '/shared/rules.js', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png'];
+const CACHE = 'landed-shell-v2';
+const SHELL = ['/', '/index.html', '/style.css', '/app.js', '/quality.js', '/shared/rules.js', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

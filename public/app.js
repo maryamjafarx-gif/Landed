@@ -2,6 +2,7 @@ import {
   PF, PL, ID, A, C, CT, CATS, ROLES, IRBOK, ROLE, REL, DOC_TYPES, LANGS, OPTIONAL_APP,
   whereTxt, pv, av, pname, adult, contact, formsFor, esign, missing, repMissing, repDocs, issues, unverified, readiness, agreementSections, appKeysFor,
 } from '/shared/rules.js';
+import { checkPhoto } from '/quality.js';
 
 /* ---------- utilities ---------- */
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -78,8 +79,13 @@ function adopt(fresh, full) {
     for (const k of SERVER_ONLY) X[k] = fresh[k];
     for (const p of X.people) { const f = fresh.people.find(q => q.id === p.id); if (f) p.req = f.req; }
   }
-  if (full) render();
+  if (full && !editing()) render();
 }
+/** True while the cursor is in a text field, select or text area on the page. */
+const editing = () => { const a = document.activeElement; return !!a && main.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== 'file'; };
+/** Redraw after the browser has finished moving focus (e.g. on Tab or a click into the next field). */
+let renderTimer = null;
+const renderSoon = () => { clearTimeout(renderTimer); renderTimer = setTimeout(render, 0); };
 async function saveNow() { clearTimeout(saveTimer); await flush(); while (saving) await new Promise(r => setTimeout(r, 50)); }
 
 /* ---------- routing ---------- */
@@ -227,19 +233,21 @@ ${files.length ? `<div class="panel"><div class="row sp"><h2>Client files</h2><s
 }
 
 /* ---------- intake ---------- */
-const fieldHTML = (sc, k, l, ty, c) => `<div class="field ${c && !c.ok ? 'ai' : ''}"><div class="fhead"><label for="${sc}-${k}">${esc(l)}</label>${c && c.src !== 'typed' ? `<span class="tag ${c.ok ? 'ok' : 'ai'}">${c.ok ? 'verified' : 'AI'}</span>` : ''}</div><input id="${sc}-${k}" data-${sc}="${k}" type="${ty || 'text'}" value="${esc(c?.v || '')}" ${sc === 'p' && k === 'sex' ? 'maxlength="1"' : ''}>${c && !c.ok ? `<button class="linkbtn" data-vf="${sc}:${k}" style="margin-top:4px">Matches the document — verify</button>` : ''}</div>`;
+const fieldHTML = (sc, k, l, ty, c) => {
+  const miss = c?.miss && !c.v;
+  return `<div class="field ${miss ? 'miss' : c && !c.ok ? 'ai' : ''}"><div class="fhead"><label for="${sc}-${k}">${esc(l)}</label>${miss ? '<span class="tag bad">couldn’t read</span>' : c && c.src !== 'typed' ? `<span class="tag ${c.ok ? 'ok' : 'ai'}">${c.ok ? 'verified' : 'AI'}</span>` : ''}</div><input id="${sc}-${k}" data-${sc}="${k}" type="${ty || 'text'}" value="${esc(c?.v || '')}" ${sc === 'p' && k === 'sex' ? 'maxlength="1"' : ''}>${miss ? `<span class="hint">Couldn’t read this from ${esc(c.src)}. Type it in from the original.</span>` : c && !c.ok ? `<button class="linkbtn" data-vf="${sc}:${k}" style="margin-top:4px">Matches the document — verify</button>` : ''}</div>`;
+};
 function vIntake() {
   const x = X, t = CT[x.type], p = x.people[pi] || x.people[0], groups = [...new Set(PF.map(q => q[2]))];
   const mine = (x.documents || []).filter(d => d.personId === p.id);
   const unread = mine.filter(d => d.status !== 'read');
   return `<div class="ptabs">${x.people.map((q, i) => `<button class="${q === p ? 'on' : ''}" data-pi="${i}">${esc(pname(q))}<br><span style="font-size:12px;font-weight:500">${q.role === 'dep' ? esc(q.rel || 'Family member') : ROLE[q.role]}</span></button>`).join('')}${t.deps ? '<button id="addP">+ Add family member</button>' : ''}</div>
 ${p.role === 'dep' ? `<div class="panel row sp"><label style="flex:1">Relationship to principal applicant<select id="rel">${REL.map(r => `<option ${p.rel === r ? 'selected' : ''}>${r}</option>`).join('')}</select></label><button id="rmP">Remove this person</button></div>` : ''}
-<div class="panel"><h2>Documents for ${esc(pname(p))}</h2><p class="mute">Upload photos or scans of passports, stamps, certificates and test results (JPEG, PNG, WebP or PDF). Files are encrypted on the server. ${ME.features.ai ? 'Landed reads each one as soon as it’s uploaded and fills in the fields below for you to check.' : ''}</p>
-${!ME.features.ai ? '<div class="notice" style="margin:10px 0"><b>Automatic reading is off on this server.</b> Uploads are stored safely, but nothing reads them, so type the details in the fields below. To turn reading on, the server needs a Claude API key (see docs/SETUP.md → Claude API key).</div>' : ''}
+<div class="panel"><h2>Documents for ${esc(pname(p))}</h2><p class="mute">Upload photos or scans of passports, stamps, certificates and test results (JPEG, PNG, WebP or PDF). Files are encrypted on the server. ${ME.features.ai ? 'Landed reads each one as soon as it’s uploaded and fills in the fields below for you to check.' : 'AI reading is turned off on this server — type the values below.'}</p>
 <div class="drop"><label class="row" style="justify-content:center;gap:12px;color:inherit">Type of document <select id="upType" style="width:auto">${DOC_TYPES.map(o => `<option>${o}</option>`).join('')}</select></label><input type="file" id="up" accept="image/jpeg,image/png,image/webp,application/pdf" multiple aria-label="Upload documents" style="margin-top:10px"></div>
-<div class="thumbs">${mine.map(d => `<div class="thumb">${d.mime.startsWith('image/') ? `<a href="/api/files/${x.id}/docs/${d.id}" target="_blank" rel="noopener"><img src="/api/files/${x.id}/docs/${d.id}" alt="${esc(d.type)}" loading="lazy"></a>` : `<a href="/api/files/${x.id}/docs/${d.id}" target="_blank" rel="noopener" style="text-decoration:none"><div class="pdf">PDF</div></a>`}<select data-dt="${d.id}" aria-label="Document type">${DOC_TYPES.map(o => `<option ${d.type === o ? 'selected' : ''}>${o}</option>`).join('')}</select><div style="margin-top:4px;overflow-wrap:anywhere">${esc(d.name)}</div><div class="row sp" style="margin-top:4px"><span class="tag ${d.status === 'read' ? 'ok' : d.status === 'failed' ? 'warn' : ''}">${(ME.features.ai ? { read: 'Read ✓', failed: 'Couldn’t read', reading: 'Reading…', not_read: 'Not read yet' } : { read: 'Read ✓', failed: 'Couldn’t read', not_read: 'Uploaded ✓' })[d.status] || esc(d.status)}</span><button class="linkbtn" data-ddel="${d.id}">Delete</button></div></div>`).join('')}</div>
+<div class="thumbs">${mine.map(d => `<div class="thumb">${d.mime.startsWith('image/') ? `<a href="/api/files/${x.id}/docs/${d.id}" target="_blank" rel="noopener"><img data-doc="/api/files/${x.id}/docs/${d.id}" alt="${esc(d.type)}"></a>` : `<a href="/api/files/${x.id}/docs/${d.id}" target="_blank" rel="noopener" style="text-decoration:none"><div class="pdf">PDF</div></a>`}<select data-dt="${d.id}" aria-label="Document type">${DOC_TYPES.map(o => `<option ${d.type === o ? 'selected' : ''}>${o}</option>`).join('')}</select><div style="margin-top:4px;overflow-wrap:anywhere">${esc(d.name)}</div><div class="row sp" style="margin-top:4px"><span class="tag ${d.status === 'read' ? 'ok' : d.status === 'retake' ? 'bad' : d.status === 'failed' ? 'warn' : ''}">${{ read: 'Read ✓', failed: 'Couldn’t read', reading: 'Reading…', not_read: 'Not read yet', retake: 'Retake photo' }[d.status] || esc(d.status)}</span><button class="linkbtn" data-ddel="${d.id}">Delete</button></div></div>`).join('')}</div>
 ${mine.length && ME.features.ai ? `<div class="row" style="margin-top:12px"><button class="pri" id="extract" ${unread.length ? '' : 'disabled'}>${unread.length ? `Read ${unread.length} document${unread.length > 1 ? 's' : ''} with AI` : 'All documents read'}</button><span class="mute" id="exNote">${esc(flash.ex || '')}</span></div>` : ''}
-${flash.unclear?.length ? `<div class="notice" style="margin-top:12px"><b>Check carefully:</b><ul class="issues">${flash.unclear.map(u => `<li>${esc(u)}</li>`).join('')}</ul></div>` : ''}</div>
+${flash.qc ? `<div class="notice bad qcheck" role="alert"><b>This photo may be hard to read.</b><ul class="issues">${flash.qc.bad.map(u => `<li>${esc(u)}</li>`).join('')}</ul><p class="mute" style="margin:6px 0 0">For best results: lay the document flat, use good light, avoid glare, and fit all four corners in the picture.</p><div class="row"><button class="pri" id="qcRetake">Choose another photo</button><button id="qcAnyway">Upload anyway</button></div></div>` : ''}${flash.retake?.length ? `<div class="notice bad" role="alert" style="margin-top:12px"><b>Please upload a clearer photo</b><ul class="issues">${flash.retake.map(u => `<li>${esc(u)}</li>`).join('')}</ul></div>` : ''}${flash.unclear?.length ? `<div class="notice" style="margin-top:12px"><b>Check carefully:</b><ul class="issues">${flash.unclear.map(u => `<li>${esc(u)}</li>`).join('')}</ul></div>` : ''}</div>
 <div class="panel"><h2>${esc(pname(p))} · personal details</h2><p class="mute">Pink outline = read by AI, not yet verified. Typed values count as verified.</p>
 ${groups.map(g => `<h3 style="margin:16px 0 8px">${g}</h3><div class="grid">${PF.filter(q => q[2] === g).map(([k, l, , ty]) => fieldHTML('p', k, l, ty, p.c[k])).join('')}</div>`).join('')}</div>
 <div class="panel"><div class="row sp"><h2>Travel history</h2><button id="addT">Add entry</button></div><p class="mute">Filled from passport stamps; used for travel and background questions.</p>
@@ -293,7 +301,7 @@ ${portal.length ? `<div class="panel notice"><h3>Signed in the IRCC portal</h3><
 /* ---------- review ---------- */
 function vReview() {
   const x = X, rd = readiness(x, x.rep);
-  const rows = x.people.flatMap(p => Object.entries(p.c).map(([k, c]) => [p.id, 'p', k, pname(p), PL[k], c])).concat(Object.entries(x.app).map(([k, c]) => ['', 'a', k, 'Application', A[k][0], c]));
+  const rows = x.people.flatMap(p => Object.entries(p.c).filter(([, c]) => !(c.miss && !c.v)).map(([k, c]) => [p.id, 'p', k, pname(p), PL[k], c])).concat(Object.entries(x.app).map(([k, c]) => ['', 'a', k, 'Application', A[k][0], c]));
   return `<div class="panel notice"><h2>Your responsibility</h2><p>Landed uses AI to read documents and pre-fill forms. AI can misread names, numbers and dates. As the authorized representative, you must check every value against the original documents before anything is signed or submitted.</p>
 <label class="check"><input type="checkbox" id="disc" ${x.disc ? 'checked' : ''}><span>I am authorized to represent these clients and I will verify all information before submission.</span></label></div>
 <div class="cols"><div class="panel"><div class="row sp"><h2>Verify each value</h2>${unverified(x) ? '<button id="verifyAll">Verify all shown</button>' : ''}</div>${rows.length ? `<table class="stack"><thead><tr><th>Person</th><th>Field</th><th>Value</th><th>Source</th><th></th></tr></thead><tbody>${rows.map(([pid, sc, k, who, l, c]) => `<tr><td>${esc(who)}</td><td>${esc(l)}</td><td><b>${esc(c.v)}</b></td><td>${esc(c.src)}</td><td>${c.ok ? '<span class="tag ok">verified</span>' : `<button data-ok="${sc}:${pid}:${k}">Verify</button>`}</td></tr>`).join('')}${x.people.flatMap(p => p.travel.map((r, i) => `<tr><td>${esc(pname(p))}</td><td>Travel: ${esc(r.dir)}</td><td><b>${esc(r.date)} · ${esc(r.country)}</b></td><td>${esc(r.src)}</td><td>${r.ok ? '<span class="tag ok">verified</span>' : `<button data-tv="${p.id}:${i}">Verify</button>`}</td></tr>`)).join('')}</tbody></table>` : '<p class="mute">No values yet.</p>'}</div>
@@ -344,17 +352,35 @@ ${TEAM.invites.length ? `<p class="mute">Pending invitations: ${TEAM.invites.map
 <div class="panel"><h2>Invite someone</h2><p class="mute">Members can open and work on every file in the firm.</p><form id="fInviteTeam"><label>Email<input id="invEmail" type="email" required></label><button class="pri" style="margin-top:12px">Send invitation</button></form>${flash.invite ? `<div class="dev">Email isn’t set up, so share this invitation link yourself:<br>${esc(flash.invite)}</div>` : ''}</div></div>`;
 }
 
+/* ---------- uploading ---------- */
+async function uploadFiles(files, type) {
+  const p = X.people[pi], before = new Set(X.documents.map(q => q.id));
+  flash.qc = null; flash.retake = null;
+  for (const [i, file] of files.entries()) {
+    setSaving(`Uploading ${i + 1} of ${files.length}…`);
+    const fd = new FormData(); fd.append('personId', p.id); fd.append('docType', /stamp/i.test(file.name) ? 'Passport stamps' : type); fd.append('file', file);
+    await saveNow();
+    X = await api('POST', `/files/${X.id}/docs`, fd);
+  }
+  setSaving('Uploaded'); render();
+  if (ME.features.ai) await readDocs(X.documents.filter(q => q.personId === p.id && !before.has(q.id)));
+}
+
 /* ---------- reading documents with AI ---------- */
 async function readDocs(todo) {
-  let n = 0; const unclear = [];
+  let n = 0, miss = 0; const unclear = [], retake = [];
   const note = m => { const el = $('#exNote'); if (el) el.innerHTML = m; else setSaving(m.replace(/<[^>]+>/g, '')); };
   for (const [i, doc] of todo.entries()) {
     note(`<span class="spin"></span> Reading ${i + 1} of ${todo.length}: ${esc(doc.name)}…`);
-    try { const r = await api('POST', `/files/${X.id}/docs/${doc.id}/read`); X = r.file; n += r.read.count; unclear.push(...r.read.unclear.map(u => `${doc.name}: ${u}`)); }
+    try {
+      const r = await api('POST', `/files/${X.id}/docs/${doc.id}/read`); X = r.file;
+      if (r.read.retake) { retake.push(`${doc.name}: ${r.read.retake}`); continue; }
+      n += r.read.count; miss += (r.read.flagged || []).length; unclear.push(...r.read.unclear.map(u => `${doc.name}: ${u}`));
+    }
     catch (ex) { unclear.push(`${doc.name}: ${ex.message}`); X = await api('GET', `/files/${X.id}`); }
   }
-  flash.ex = todo.length ? `${n} value${n === 1 ? '' : 's'} filled in. Check the pink fields against the documents.` : '';
-  flash.unclear = unclear; setSaving(''); render();
+  flash.ex = todo.length && (n || !retake.length) ? `${n} value${n === 1 ? '' : 's'} filled in. Check the pink fields against the documents.${miss ? ` ${miss} couldn’t be read: they’re marked red, type them in.` : ''}` : '';
+  flash.unclear = unclear; flash.retake = retake; setSaving(''); render();
 }
 
 /* ---------- step navigation inside a file ---------- */
@@ -373,11 +399,25 @@ function render() {
   const v = X ? currentStep() : h === '#profile' ? 'profile' : h === '#security' ? 'security' : h === '#team' ? 'team' : 'home';
   band(v);
   const html = X ? (VIEWS[v] || vIntake)() + stepNav(VIEWS[v] ? v : 'intake') : v === 'profile' ? vProfile() : v === 'security' ? vSecurity() : v === 'team' ? vTeam() : vHome();
-  const focusId = document.activeElement?.id;
+  const a = document.activeElement, focusId = a?.id;
+  let sel = null; try { sel = a && typeof a.selectionStart === 'number' ? [a.selectionStart, a.selectionEnd, a.selectionDirection] : null; } catch { sel = null; }
   $('#main').innerHTML = `<div class="view">${html}</div>`;
-  if (focusId && focusId !== 'q') document.getElementById(focusId)?.focus?.();
+  if (focusId && focusId !== 'q') {
+    const el = document.getElementById(focusId);
+    if (el && el !== a) { el.focus({ preventScroll: true }); if (sel) try { el.setSelectionRange(...sel); } catch { /* date and select fields have no cursor */ } }
+  }
+  loadThumbs();
   document.querySelectorAll('canvas.pad').forEach(initPad);
   labelStackCells();
+}
+const thumbCache = new Map(); // doc URL -> object URL, kept in memory only (never on disk)
+function loadThumbs() {
+  for (const img of document.querySelectorAll('img[data-doc]')) {
+    const u = img.dataset.doc;
+    if (thumbCache.has(u)) { const v = thumbCache.get(u); if (typeof v === 'string') img.src = v; else v.then(src => { img.src = src; }); continue; }
+    const pr = fetch(u, { credentials: 'same-origin' }).then(r => r.blob()).then(b => { const src = URL.createObjectURL(b); thumbCache.set(u, src); return src; });
+    thumbCache.set(u, pr); pr.then(src => { img.src = src; }).catch(() => thumbCache.delete(u));
+  }
 }
 function labelStackCells() {
   for (const c of document.querySelectorAll('.stack td:not([data-l])')) { let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan; c.dataset.l = c.closest('table').rows[0].cells[i]?.textContent || ''; }
@@ -411,9 +451,9 @@ main.addEventListener('change', guard(async e => {
   const t = e.target, d = t.dataset;
   if (d.rep) { const rep = { ...ME.rep, [d.rep]: t.value.trim() }; ME = await api('PUT', '/me/profile', rep); setSaving('Saved'); return; } // saved quietly; no re-render so a drawn signature isn't lost
   if (!X) return;
-  if (d.p !== undefined) { const p = X.people[pi]; const v = t.value.trim(); if (v) p.c[d.p] = { v: d.p === 'sex' ? v.toUpperCase() : v, src: 'typed', ok: true }; else delete p.c[d.p]; changed(); render(); }
-  else if (d.a !== undefined) { const v = t.value.trim(); if (v) X.app[d.a] = { v, src: 'typed', ok: true }; else delete X.app[d.a]; changed(); render(); }
-  else if (d.t !== undefined) { const r = X.people[pi].travel[d.t]; r[d.k] = t.value; r.ok = true; changed(); render(); }
+  if (d.p !== undefined) { const p = X.people[pi]; const v = t.value.trim(); if (v) p.c[d.p] = { v: d.p === 'sex' ? v.toUpperCase() : v, src: 'typed', ok: true }; else delete p.c[d.p]; changed(); renderSoon(); }
+  else if (d.a !== undefined) { const v = t.value.trim(); if (v) X.app[d.a] = { v, src: 'typed', ok: true }; else delete X.app[d.a]; changed(); renderSoon(); }
+  else if (d.t !== undefined) { const r = X.people[pi].travel[d.t]; r[d.k] = t.value; r.ok = true; changed(); renderSoon(); }
   else if (d.doc) { X.docs[d.doc] = t.checked; changed(); render(); }
   else if (d.dt) { X = await api('PATCH', `/files/${X.id}/docs/${d.dt}`, { docType: t.value }); render(); }
   else if (t.id === 'rel') { X.people[pi].rel = t.value; changed(); render(); }
@@ -421,16 +461,11 @@ main.addEventListener('change', guard(async e => {
   else if (t.id === 'lang') { X.lang = t.value; changed(); }
   else if (t.id === 'disc') { X.disc = t.checked; changed(); render(); }
   else if (t.id === 'up') {
-    const p = X.people[pi], type = $('#upType').value;
-    const filesSel = [...t.files], before = X.documents.map(q => q.id);
-    for (const [i, file] of filesSel.entries()) {
-      setSaving(`Uploading ${i + 1} of ${filesSel.length}…`);
-      const fd = new FormData(); fd.append('personId', p.id); fd.append('docType', /stamp/i.test(file.name) ? 'Passport stamps' : type); fd.append('file', file);
-      await saveNow();
-      X = await api('POST', `/files/${X.id}/docs`, fd);
-    }
-    setSaving('Uploaded'); render();
-    if (ME.features.ai) { const ids = new Set(before); await readDocs(X.documents.filter(q => q.personId === p.id && !ids.has(q.id))); }
+    const files = [...t.files], type = $('#upType').value; t.value = '';
+    const checks = await Promise.all(files.map(checkPhoto));
+    const bad = files.map((f, i) => [f, checks[i]]).filter(([, c]) => !c.ok);
+    if (bad.length) { flash.qc = { files, type, bad: bad.map(([f, c]) => `${f.name} looks ${c.issues.join(' and ')}`) }; return render(); }
+    await uploadFiles(files, type);
   }
 }));
 
@@ -445,6 +480,8 @@ main.addEventListener('click', guard(async e => {
   if (b.id === 'installYes' && installPrompt) { installPrompt.prompt(); const c = await installPrompt.userChoice; installPrompt = null; if (c.outcome !== 'accepted') localStorage.setItem('landed-install-dismissed', '1'); return render(); }
   if (b.id === 'installNo') { localStorage.setItem('landed-install-dismissed', '1'); return render(); }
   if (b.id === 'sample' || d.sample) { const f = await api('POST', '/files/sample'); X = f; pi = 0; return go(`#/files/${f.id}/intake`); }
+  if (b.id === 'qcRetake') { flash.qc = null; render(); return $('#up')?.click(); }
+  if (b.id === 'qcAnyway') { const q = flash.qc; return uploadFiles(q.files, q.type); }
   if (b.id === 'chgSig') { flash.sigEdit = true; return render(); }
   if (b.id === 'keepSig') { flash.sigEdit = false; return render(); }
   if (b.id === 'saveProfile') {
@@ -464,7 +501,7 @@ main.addEventListener('click', guard(async e => {
   if (b.id === 'totpSetup') { flash.totp = await api('POST', '/me/totp/setup'); return render(); }
   if (d.dis) { await api('POST', `/team/${d.dis}/disable`); TEAM = await api('GET', '/team'); return render(); }
   if (!X) return;
-  if (d.pi) { pi = +d.pi; flash.unclear = null; flash.ex = ''; return render(); }
+  if (d.pi) { pi = +d.pi; flash.unclear = null; flash.retake = null; flash.ex = ''; return render(); }
   if (b.id === 'addP') { X.people.push({ id: uid(), role: 'dep', rel: 'Spouse or partner', c: {}, travel: [], req: {} }); pi = X.people.length - 1; changed(); return render(); }
   if (b.id === 'rmP') { if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Tap again to remove'; return; } X.people.splice(pi, 1); pi = 0; changed(); return render(); }
   if (b.id === 'toIrb') { X.stage = 'irb'; changed(); return render(); }
@@ -482,7 +519,7 @@ main.addEventListener('click', guard(async e => {
   if (d.tok) { X.people[pi].travel[d.tok].ok = true; changed(); return render(); }
   if (d.ok) { const [sc, pid, k] = d.ok.split(':'); const c = sc === 'a' ? X.app[k] : X.people.find(p => p.id === pid).c[k]; c.ok = true; changed(); return render(); }
   if (d.tv) { const [pid, i] = d.tv.split(':'); X.people.find(p => p.id === pid).travel[+i].ok = true; changed(); return render(); }
-  if (b.id === 'verifyAll') { if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'I checked every value against the documents — confirm'; return; } for (const p of X.people) { for (const c of Object.values(p.c)) c.ok = true; for (const r of p.travel) r.ok = true; } for (const c of Object.values(X.app)) c.ok = true; changed(); return render(); }
+  if (b.id === 'verifyAll') { if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'I checked every value against the documents — confirm'; return; } for (const p of X.people) { for (const c of Object.values(p.c)) if (!(c.miss && !c.v)) c.ok = true; for (const r of p.travel) r.ok = true; } for (const c of Object.values(X.app)) c.ok = true; changed(); return render(); }
   if (d.send || d.remind) {
     await saveNow();
     const r = await api('POST', `/files/${X.id}/people/${d.send || d.remind}/${d.send ? 'sign' : 'remind'}`, { lang: X.lang || 'English' });

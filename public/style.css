@@ -97,3 +97,6 @@ label.need input,canvas.need{border-color:var(--acc);box-shadow:0 0 0 2px color-
 .hint{display:block;font-size:13px;color:var(--acc);margin-top:4px}
 .sigrow{display:flex;align-items:center;gap:16px;flex-wrap:wrap}.sigimg{height:70px;background:#fff;border-radius:8px;padding:6px;border:1px solid var(--line)}
 .welcome{border-color:var(--band);border-width:2px}.welcome p{max-width:70ch}
+.field.miss input{border-color:#c4122f;box-shadow:0 0 0 2px color-mix(in srgb,#c4122f 22%,transparent)}.field.miss .hint{color:light-dark(#b0102a,#ff7a8a)}
+.notice.bad{border-left-color:#c4122f;background:color-mix(in srgb,#c4122f 8%,var(--panel))}
+.qcheck{margin-top:12px}.qcheck .row{margin-top:8px}

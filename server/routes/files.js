@@ -88,7 +88,7 @@ r.get('/files/:id', async (req, res) => {
 });
 
 /* ---------- save ---------- */
-const cell = z.object({ v: z.string().max(1000), src: z.string().max(300), ok: z.boolean() });
+const cell = z.object({ v: z.string().max(1000), src: z.string().max(300), ok: z.boolean(), miss: z.boolean().optional() });
 const travelRow = z.object({ date: z.string().max(10), country: z.string().max(100), dir: z.enum(['entry', 'exit', 'unknown']), port: z.string().max(150), src: z.string().max(300), ok: z.boolean() });
 const personIn = z.object({
   id: z.string().uuid(),
@@ -258,11 +258,18 @@ r.post('/files/:id/docs/:docId/read', async (req, res) => {
     await q("UPDATE documents SET ai_status='failed' WHERE id=$1", [d.id]);
     throw e;
   }
+  if (out.retake) {
+    await q("UPDATE documents SET ai_status='retake' WHERE id=$1", [d.id]);
+    await log(req, x, 'doc.ai_retake', `${name} was too hard to read; nothing filled in (${out.quality.issues.join(', ') || 'poor quality'})`);
+    return res.json({ file: await clientView(req.user.firmId, x.id), read: { count: 0, unclear: [], retake: out.retake, flagged: [] } });
+  }
   let got = 0;
   await tx(async c => {
     const row = (await c.query('SELECT data_enc FROM people WHERE id=$1 FOR UPDATE', [p.id])).rows[0];
     const pd = JSON.parse(dec(row.data_enc));
     for (const [k, v] of Object.entries(out.fields)) { pd.c[k] = { v, src: name, ok: false }; got++; }
+    // Printed but unreadable: mark red so the person types it in (never overwrite a value already there).
+    for (const k of out.flagged) if (!pd.c[k]?.v) pd.c[k] = { v: '', src: name, ok: false, miss: true };
     for (const s of out.stamps) { pd.travel.push({ ...s, src: name, ok: false }); got++; }
     await c.query('UPDATE people SET data_enc=$2 WHERE id=$1', [p.id, encJSON(pd)]);
     if (Object.keys(out.app).length) {
@@ -275,7 +282,7 @@ r.post('/files/:id/docs/:docId/read', async (req, res) => {
     await bump(c, x.id);
     await log(req, x, 'doc.ai_read', `AI read ${got} values from ${name} for ${pname(p)}${out.mrz ? (out.mrz.valid ? ' (MRZ check digits valid)' : ' (MRZ check digits failed)') : ''}`, c);
   });
-  res.json({ file: await clientView(req.user.firmId, x.id), read: { count: got, unclear: out.unclear, mrz: out.mrz } });
+  res.json({ file: await clientView(req.user.firmId, x.id), read: { count: got, unclear: out.unclear, mrz: out.mrz, flagged: out.flagged, quality: out.quality.overall } });
 });
 
 /* ---------- signing ---------- */
