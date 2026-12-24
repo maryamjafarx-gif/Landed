@@ -1,16 +1,26 @@
 import 'dotenv/config';
 import path from 'node:path';
+import crypto from 'node:crypto';
 
 const env = process.env;
+// A real server needs exactly 32 random bytes (base64). A demo server may use any
+// long random string (e.g. one a host generates); it is hashed down to 32 bytes.
+function masterKeyFrom(v, demo) {
+  if (Buffer.from(v, 'base64').length === 32 || !demo || v.length < 32) return v;
+  return crypto.createHash('sha256').update(v).digest('base64');
+}
 const bool = (v, d = false) => (v == null || v === '' ? d : /^(1|true|yes|on)$/i.test(v));
 
 export const config = {
   env: env.NODE_ENV || 'development',
   isProd: env.NODE_ENV === 'production',
   port: +(env.PORT || 3000),
-  appUrl: (env.APP_URL || `http://localhost:${env.PORT || 3000}`).replace(/\/$/, ''),
+  // On Render, RENDER_EXTERNAL_URL is set automatically.
+  appUrl: (env.APP_URL || env.RENDER_EXTERNAL_URL || `http://localhost:${env.PORT || 3000}`).replace(/\/$/, ''),
+  // Demo server: signing/invite links are shown on screen when email isn't set up. Never for real clients.
+  demo: bool(env.DEMO_MODE, false),
   databaseUrl: env.DATABASE_URL || 'postgres://landed:landed@localhost:5432/landed',
-  masterKey: env.MASTER_KEY || '',
+  masterKey: masterKeyFrom(env.MASTER_KEY || '', bool(env.DEMO_MODE, false)),
   storageDir: path.resolve(env.STORAGE_DIR || './data/uploads'),
   trustProxy: bool(env.TRUST_PROXY, false),
   allowSignup: bool(env.ALLOW_SIGNUP, true),
@@ -38,6 +48,9 @@ export const config = {
     model: env.AI_MODEL || 'claude-opus-5-5',
   },
 };
+
+/** Show signing and invitation links on screen (development, or a demo server without email). */
+export const showLinks = () => (config.env !== 'production' || config.demo) && !config.mail.host;
 
 export function assertConfig() {
   const k = Buffer.from(config.masterKey, 'base64');

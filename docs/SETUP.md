@@ -20,6 +20,15 @@ You can run the whole app on your laptop before paying for anything. You don't n
 
 Passport reading is the only feature that won't work in the demo. To try it, put your Claude API key in front of the command: `ANTHROPIC_API_KEY=sk-ant-... docker compose -f docker-compose.demo.yml up`. Don't put real client data in the demo: it uses a published demo encryption key.
 
+## Or: a free demo server you can set up from a tablet
+
+Render (render.com) has free plans and can build Landed straight from GitHub, all in a browser.
+1. Sign up at render.com with **Continue with GitHub**, and allow it to see the Landed repository.
+2. **New → Blueprint** → choose the Landed repository and the branch `claude/ircc-form-software-landed-r79wq7` → **Apply**. It reads `render.yaml` and creates a free database and the app. The first build takes 5–10 minutes.
+3. Open the `…onrender.com` address it shows. A yellow **Demo server** banner confirms demo mode. Signing links appear on screen, so you can open them on your phone and sign as the "client".
+
+Free-plan limits (as of late 2026; check Render's pricing page, they change): the app goes to sleep when nobody uses it, so the first visit after a break takes about a minute. Uploaded documents are wiped whenever it restarts. The free database is deleted after a few weeks. Fine for trying Landed; **never put real client information on it**. To delete everything, delete the two services in the Render dashboard.
+
 ## What you need to get (shopping list)
 
 | # | What | Why | Suggested choice | Rough cost |

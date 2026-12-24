@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import QRCode from 'qrcode';
 import { generateSecret, generateURI, verify as totpVerify } from 'otplib';
-import { config } from '../config.js';
+import { config, showLinks } from '../config.js';
 import { one, many, q, tx } from '../db.js';
 import { enc, dec, encJSON, decJSON, uuid, randomToken, sha256 } from '../lib/crypto.js';
 import { hashPassword, verifyPassword, dummyVerify, passwordProblem, createSession, destroySession, requireAuth, requireOwner, loadSession } from '../lib/auth.js';
@@ -27,7 +27,7 @@ async function me(userId, csrf) {
     hasSignature: !!u.signature_enc,
     signature: dec(u.signature_enc),
     csrf,
-    features: { email: mailConfigured(), ai: aiConfigured() },
+    features: { email: mailConfigured(), ai: aiConfigured(), demo: config.demo },
   };
 }
 
@@ -221,7 +221,7 @@ r.post('/team/invite', auth, requireOwner, async (req, res) => {
   await sendMail({ firmId: req.user.firmId, to: b.email, subject: `You're invited to ${firm} on Landed`, text: `Join ${firm} on Landed: ${url}\nThe link expires in 7 days.`, html: layout({ heading: `Join ${firm} on Landed`, paras: [`${req.user.email} invited you to prepare IRCC applications with ${firm}.`], button: { label: 'Accept invitation', url }, foot: 'The link expires in 7 days.' }) });
   await audit({ firmId: req.user.firmId, userId: req.user.id, action: 'team.invited', detail: `Invited ${b.email}`, ip: req.ip });
   await securityAlert({ firmId: req.user.firmId, userId: req.user.id, kind: 'team_invited', severity: 'low', title: 'New team member invited', detail: `${req.user.email} invited ${b.email} to the firm. They will see all client files once they join.`, ip: req.ip, email: false });
-  res.status(201).json({ ok: true, ...(config.env !== 'production' && !mailConfigured() ? { devLink: url } : {}) });
+  res.status(201).json({ ok: true, ...(showLinks() ? { devLink: url } : {}) });
 });
 r.post('/team/:id/disable', auth, requireOwner, async (req, res) => {
   if (req.params.id === req.user.id) throw fail(400, 'You can’t turn off your own account.');

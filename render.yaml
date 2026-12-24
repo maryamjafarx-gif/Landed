@@ -1,0 +1,31 @@
+# Free demo server on Render (render.com), set up from a tablet or phone browser.
+# Render dashboard → New → Blueprint → pick this repository and branch → Apply.
+# For TRYING Landed only: no real email, data can be wiped, the free database expires.
+# Never put real client information on it.
+databases:
+  - name: landed-demo-db
+    plan: free
+    databaseName: landed
+    user: landed
+
+services:
+  - type: web
+    name: landed-demo
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DEMO_MODE
+        value: "true"
+      - key: WATCH_ENABLED
+        value: "false"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: landed-demo-db
+          property: connectionString
+      - key: MASTER_KEY
+        generateValue: true
+      - key: ANTHROPIC_API_KEY
+        sync: false

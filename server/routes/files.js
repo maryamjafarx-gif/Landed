@@ -2,7 +2,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import { ZipArchive } from 'archiver';
 import { z } from 'zod';
-import { config } from '../config.js';
+import { config, showLinks } from '../config.js';
 import { one, many, q, tx } from '../db.js';
 import { enc, dec, encJSON, uuid, randomToken, sha256 } from '../lib/crypto.js';
 import { requireAuth } from '../lib/auth.js';
@@ -320,7 +320,7 @@ r.post('/files/:id/people/:pid/sign', async (req, res) => {
   if (prob) throw fail(400, prob);
   if (p.req.status === 'signed') throw fail(400, `${pname(p)} has already signed the current version.`);
   const { url } = await issueLink(req, x, p, { lang: b.lang });
-  res.json({ file: await clientView(req.user.firmId, x.id), ...(config.env !== 'production' ? { devLink: url } : {}) });
+  res.json({ file: await clientView(req.user.firmId, x.id), ...(showLinks() ? { devLink: url } : {}) });
 });
 
 r.post('/files/:id/people/:pid/remind', async (req, res) => {
@@ -330,7 +330,7 @@ r.post('/files/:id/people/:pid/remind', async (req, res) => {
   const prob = signProblems(x, p, x.rep);
   if (prob) throw fail(400, prob);
   const { url } = await issueLink(req, x, p, { lang: p.req.lang, reminder: (p.req.rem || 0) + 1 });
-  res.json({ file: await clientView(req.user.firmId, x.id), ...(config.env !== 'production' ? { devLink: url } : {}) });
+  res.json({ file: await clientView(req.user.firmId, x.id), ...(showLinks() ? { devLink: url } : {}) });
 });
 
 r.post('/files/:id/people/:pid/revoke', async (req, res) => {
