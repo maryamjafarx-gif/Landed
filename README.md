@@ -2,7 +2,10 @@
 
 A secure web app for licensed Canadian immigration representatives (RCICs, lawyers, Québec notaries, Ontario paralegals) to prepare IRCC applications: intake → forms → service agreement → client e-signatures → review → export.
 
-**To deploy it for your firm, follow [docs/SETUP.md](docs/SETUP.md).**
+- **See how it works:** [docs/USER_GUIDE.md](docs/USER_GUIDE.md) (walkthrough with screenshots)
+- **Try it free on your computer:** `docker compose -f docker-compose.demo.yml up --build`, then open http://localhost:3000
+- **Deploy it for your firm:** [docs/SETUP.md](docs/SETUP.md)
+- **If something goes wrong:** [docs/INCIDENT_RESPONSE.md](docs/INCIDENT_RESPONSE.md)
 
 ## Features
 
@@ -14,6 +17,9 @@ A secure web app for licensed Canadian immigration representatives (RCICs, lawye
 - **Built-in e-signing**: a personal email link in 9 languages, signing on one page on a phone, a signed PDF with a certificate of completion, and copies emailed to both parties. Signatures become invalid if the signed data changes. Representative signature included.
 - **Export gate** and a **ZIP package**: a fill sheet per form, signed packets, uploaded documents, travel history CSV, checklist, audit trail PDF and data.json.
 - **Firm accounts**: owner and members, email invitations, password reset, 2-step verification (TOTP), account lockout.
+- **Security alerts** emailed straight away (new-device sign-in, lockout, 2-step code attacks, password/signature changes, 2-step turned off, bulk downloads, audit-log tampering) and listed on a Security page.
+- **IRCC page watch**: checks official IRCC pages daily and emails you when they change, so the form list can be updated.
+- **Installable app** (Add to Home Screen on iPhone, Android and desktop).
 - **Security**: AES-256-GCM encryption at rest, Argon2id passwords, CSRF protection plus SameSite cookies, strict CSP and HSTS, rate limits, firm isolation, and a hash-chained audit log.
 
 ## Run locally
@@ -37,5 +43,6 @@ server/migrations/ SQL schema
 public/            Web app (index.html, app.js), client signing page (sign.html, sign.js)
 public/shared/     Catalogue and rules shared by browser and server
 prototype/         The original single-file prototype
-docs/SETUP.md      Deployment guide
+scripts/update.sh  Safe one-command update (backup, pull, restart, health check)
+docs/              Setup guide, user guide with screenshots, breach plan
 ```

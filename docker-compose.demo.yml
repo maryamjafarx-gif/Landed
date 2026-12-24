@@ -1,0 +1,20 @@
+# Try Landed on your own computer for free — no server, domain, email or API key.
+# Needs Docker Desktop. Run:  docker compose -f docker-compose.demo.yml up --build
+# Then open http://localhost:3000  (stop with Ctrl+C; delete everything with: docker compose -f docker-compose.demo.yml down -v)
+# Emails are printed in this window instead of sent, and signing links appear on screen.
+services:
+  db:
+    image: postgres:16
+    environment: { POSTGRES_USER: landed, POSTGRES_PASSWORD: landed, POSTGRES_DB: landed }
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U landed"], interval: 3s, retries: 20 }
+  app:
+    build: .
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgres://landed:landed@db:5432/landed
+      APP_URL: http://localhost:3000
+      # Demo-only key. Never use this key for real client data.
+      MASTER_KEY: ZGVtby1rZXktbm90LWZvci1yZWFsLWRhdGEtMTIzNDU=
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    ports: ["3000:3000"]
+    depends_on: { db: { condition: service_healthy } }

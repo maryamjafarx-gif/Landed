@@ -25,6 +25,14 @@ export const config = {
     pass: env.SMTP_PASS || '',
     from: env.MAIL_FROM || 'Landed <no-reply@localhost>',
   },
+  // Who gets high/critical security alerts and IRCC change notices (comma-separated).
+  alertEmails: (env.ALERT_EMAIL || '').split(',').map(s => s.trim()).filter(Boolean),
+  bulkAlertPerHour: +(env.BULK_ALERT_PER_HOUR || 25),
+  watch: {
+    enabled: bool(env.WATCH_ENABLED, (env.NODE_ENV || 'development') === 'production'),
+    hours: +(env.WATCH_EVERY_HOURS || 24),
+    urls: (env.WATCH_URLS || '').split(/[\s,]+/).filter(Boolean),
+  },
   ai: {
     apiKey: env.ANTHROPIC_API_KEY || '',
     model: env.AI_MODEL || 'claude-opus-5-5',

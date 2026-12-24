@@ -7,6 +7,8 @@ import { one, many, q, tx } from '../db.js';
 import { enc, dec, encJSON, decJSON, uuid, randomToken, sha256 } from '../lib/crypto.js';
 import { hashPassword, verifyPassword, dummyVerify, passwordProblem, createSession, destroySession, requireAuth, requireOwner, loadSession } from '../lib/auth.js';
 import { audit } from '../lib/audit.js';
+import { securityAlert, checkNewDevice, recentEvents } from '../lib/alerts.js';
+import { watchStatus } from '../lib/watch.js';
 import { sendMail, layout, mailConfigured } from '../lib/email.js';
 import { aiConfigured } from '../lib/ai.js';
 import { fail, parse } from '../lib/http.js';
@@ -42,6 +44,7 @@ r.post('/auth/signup', async (req, res) => {
       [userId, firmId, b.email, ph, 'owner', encJSON({ role: ROLES[0], name: b.name, firm: b.firmName, email: b.email, lic: '', addr: '', phone: '' })]);
     await audit({ firmId, userId, action: 'firm.created', detail: `Firm account created by ${b.email}`, ip: req.ip }, c);
   });
+  await checkNewDevice({ id: userId, firm_id: firmId, email: b.email }, req); // remember the first device
   const csrf = await createSession(res, req, userId);
   res.status(201).json(await me(userId, csrf));
 });
@@ -56,6 +59,7 @@ r.post('/auth/login', async (req, res) => {
     const n = u.failed_logins + 1;
     await q('UPDATE users SET failed_logins=$2, locked_until = CASE WHEN $2 >= 8 THEN now() + interval \'15 minutes\' ELSE NULL END WHERE id=$1', [u.id, n >= 8 ? 0 : n]);
     await audit({ firmId: u.firm_id, userId: u.id, action: 'auth.failed', detail: `Failed sign-in for ${u.email}`, ip: req.ip });
+    if (n >= 8) await securityAlert({ firmId: u.firm_id, userId: u.id, kind: 'locked', severity: 'high', title: 'Account locked after repeated wrong passwords', detail: `Someone entered a wrong password for ${u.email} 8 times in a row. The account is locked for 15 minutes. If this wasn’t you, someone may be trying to get in.`, ip: req.ip });
     throw fail(401, 'Email or password is incorrect.');
   }
   await q('UPDATE users SET failed_logins=0, locked_until=NULL WHERE id=$1', [u.id]);
@@ -65,6 +69,7 @@ r.post('/auth/login', async (req, res) => {
   }
   const csrf = await createSession(res, req, u.id);
   await audit({ firmId: u.firm_id, userId: u.id, action: 'auth.login', detail: `${u.email} signed in`, ip: req.ip });
+  await checkNewDevice(u, req);
   res.json(await me(u.id, csrf));
 });
 
@@ -76,11 +81,18 @@ r.post('/auth/totp', async (req, res) => {
   const ok = (await totpVerify({ secret: dec(u.totp_secret_enc), token: b.code, epochTolerance: 30 })).valid;
   if (!ok) {
     await audit({ firmId: u.firm_id, userId: u.id, action: 'auth.totp_failed', detail: `Wrong 2-step code for ${u.email}`, ip: req.ip });
+    const fails = (await one("SELECT count(*)::int AS n FROM audit_log WHERE user_id=$1 AND action='auth.totp_failed' AND created_at > now() - interval '15 minutes'", [u.id])).n;
+    if (fails >= 5) {
+      await q('DELETE FROM sessions WHERE id_hash=$1', [s.id_hash]);
+      await securityAlert({ firmId: u.firm_id, userId: u.id, kind: 'totp_failures', severity: 'high', title: 'Someone has your password but not your 2-step code', detail: `There were ${fails} wrong 2-step codes for ${u.email} after a correct password. Change your password now.`, ip: req.ip });
+      throw fail(401, 'Too many wrong codes. Sign in again.');
+    }
     throw fail(401, 'That code is not right. Codes change every 30 seconds.');
   }
   await q('DELETE FROM sessions WHERE id_hash=$1', [s.id_hash]);
   const csrf = await createSession(res, req, u.id);
   await audit({ firmId: u.firm_id, userId: u.id, action: 'auth.login', detail: `${u.email} signed in with 2-step verification`, ip: req.ip });
+  await checkNewDevice(u, req);
   res.json(await me(u.id, csrf));
 });
 
@@ -111,6 +123,7 @@ r.post('/auth/reset', async (req, res) => {
     await c.query('DELETE FROM sessions WHERE user_id=$1', [row.user_id]);
     await audit({ firmId: row.firm_id, userId: row.user_id, action: 'auth.password_reset', detail: `Password reset for ${row.email}`, ip: req.ip }, c);
   });
+  await securityAlert({ firmId: row.firm_id, userId: row.user_id, kind: 'password_reset', severity: 'medium', title: 'Your Landed password was reset', detail: `The password for ${row.email} was reset using an emailed link. All devices were signed out.`, ip: req.ip });
   res.json({ ok: true });
 });
 
@@ -132,6 +145,7 @@ r.post('/auth/accept-invite', async (req, res) => {
     await c.query('UPDATE invites SET used_at=now() WHERE token_hash=$1', [i.token_hash]);
     await audit({ firmId: i.firm_id, userId, action: 'team.joined', detail: `${i.email} joined the firm`, ip: req.ip }, c);
   });
+  await checkNewDevice({ id: userId, firm_id: i.firm_id, email: i.email }, req);
   const csrf = await createSession(res, req, userId);
   res.status(201).json(await me(userId, csrf));
 });
@@ -151,6 +165,7 @@ r.put('/me/signature', auth, async (req, res) => {
   const b = parse(z.object({ dataUrl: z.string().max(400_000).regex(/^data:image\/png;base64,[A-Za-z0-9+/=]+$/, 'must be a PNG image') }), req.body);
   await q('UPDATE users SET signature_enc=$2 WHERE id=$1', [req.user.id, enc(b.dataUrl)]);
   await audit({ firmId: req.user.firmId, userId: req.user.id, action: 'profile.signature', detail: 'Representative signature saved', ip: req.ip });
+  await securityAlert({ firmId: req.user.firmId, userId: req.user.id, kind: 'signature_changed', severity: 'medium', title: 'Your representative signature was changed', detail: `A new signature was saved for ${req.user.email}. This signature goes on client documents.`, ip: req.ip });
   res.json(await me(req.user.id, req.csrf));
 });
 
@@ -162,6 +177,7 @@ r.post('/me/password', auth, async (req, res) => {
   await q('UPDATE users SET password_hash=$2 WHERE id=$1', [u.id, await hashPassword(b.password)]);
   await q('DELETE FROM sessions WHERE user_id=$1 AND id_hash<>$2', [u.id, req.sessionId]);
   await audit({ firmId: u.firm_id, userId: u.id, action: 'auth.password_changed', detail: 'Password changed; other sessions signed out', ip: req.ip });
+  await securityAlert({ firmId: u.firm_id, userId: u.id, kind: 'password_changed', severity: 'medium', title: 'Your Landed password was changed', detail: `The password for ${u.email} was changed and other devices were signed out.`, ip: req.ip });
   res.json({ ok: true });
 });
 
@@ -185,6 +201,7 @@ r.post('/me/totp/disable', auth, async (req, res) => {
   if (!(await verifyPassword(u.password_hash, b.password))) throw fail(401, 'Password is incorrect.');
   await q('UPDATE users SET totp_enabled=false, totp_secret_enc=NULL WHERE id=$1', [u.id]);
   await audit({ firmId: u.firm_id, userId: u.id, action: 'auth.totp_disabled', detail: '2-step verification turned off', ip: req.ip });
+  if (u.totp_enabled) await securityAlert({ firmId: u.firm_id, userId: u.id, kind: 'totp_disabled', severity: 'high', title: '2-step verification was turned off', detail: `2-step verification was turned off for ${u.email}. The account is now protected by its password only.`, ip: req.ip });
   res.json(await me(u.id, req.csrf));
 });
 
@@ -203,6 +220,7 @@ r.post('/team/invite', auth, requireOwner, async (req, res) => {
   const url = `${config.appUrl}/#invite=${t}`;
   await sendMail({ firmId: req.user.firmId, to: b.email, subject: `You're invited to ${firm} on Landed`, text: `Join ${firm} on Landed: ${url}\nThe link expires in 7 days.`, html: layout({ heading: `Join ${firm} on Landed`, paras: [`${req.user.email} invited you to prepare IRCC applications with ${firm}.`], button: { label: 'Accept invitation', url }, foot: 'The link expires in 7 days.' }) });
   await audit({ firmId: req.user.firmId, userId: req.user.id, action: 'team.invited', detail: `Invited ${b.email}`, ip: req.ip });
+  await securityAlert({ firmId: req.user.firmId, userId: req.user.id, kind: 'team_invited', severity: 'low', title: 'New team member invited', detail: `${req.user.email} invited ${b.email} to the firm. They will see all client files once they join.`, ip: req.ip, email: false });
   res.status(201).json({ ok: true, ...(config.env !== 'production' && !mailConfigured() ? { devLink: url } : {}) });
 });
 r.post('/team/:id/disable', auth, requireOwner, async (req, res) => {
@@ -213,5 +231,9 @@ r.post('/team/:id/disable', auth, requireOwner, async (req, res) => {
   await audit({ firmId: req.user.firmId, userId: req.user.id, action: 'team.access', detail: `${u.disabled ? 'Turned off' : 'Turned on'} access for ${u.email}`, ip: req.ip });
   res.json({ ok: true, disabled: u.disabled });
 });
+
+/* ---------- security page ---------- */
+r.get('/security/events', auth, async (req, res) => res.json({ events: await recentEvents(req.user) }));
+r.get('/security/watch', auth, requireOwner, async (req, res) => res.json({ pages: await watchStatus(), alertsTo: config.alertEmails.length > 0 }));
 
 export default r;

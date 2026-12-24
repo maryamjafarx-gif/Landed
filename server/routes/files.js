@@ -7,6 +7,7 @@ import { one, many, q, tx } from '../db.js';
 import { enc, dec, encJSON, uuid, randomToken, sha256 } from '../lib/crypto.js';
 import { requireAuth } from '../lib/auth.js';
 import { audit, fileLog } from '../lib/audit.js';
+import { checkBulkAccess } from '../lib/alerts.js';
 import * as storage from '../lib/storage.js';
 import { sendMail, signEmail } from '../lib/email.js';
 import { readDocument } from '../lib/ai.js';
@@ -217,6 +218,7 @@ r.get('/files/:id/docs/:docId', async (req, res) => {
   const d = await getDoc(req, x);
   const buf = await storage.get(d.storage_key);
   await log(req, x, 'doc.viewed', `Opened document ${dec(d.name_enc)}`);
+  await checkBulkAccess(req);
   res.set({ 'Content-Type': d.mime, 'Content-Disposition': `${req.query.dl ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(dec(d.name_enc))}`, 'Cache-Control': 'no-store' });
   res.send(buf);
 });
@@ -347,6 +349,8 @@ r.get('/files/:id/people/:pid/signed.pdf', async (req, res) => {
   const x = await getFile(req);
   const s = await one("SELECT signed_pdf_key FROM sign_requests WHERE file_id=$1 AND person_id=$2 AND status='signed' ORDER BY signed_at DESC LIMIT 1", [x.id, req.params.pid]);
   if (!s?.signed_pdf_key) throw fail(404, 'No signed copy yet.');
+  await log(req, x, 'sign.pdf_viewed', 'Opened a signed copy');
+  await checkBulkAccess(req);
   res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': 'inline; filename="signed.pdf"', 'Cache-Control': 'no-store' });
   res.send(await storage.get(s.signed_pdf_key));
 });
@@ -371,6 +375,8 @@ r.post('/files/:id/rep-sign', async (req, res) => {
 /* ---------- audit + export ---------- */
 r.get('/files/:id/audit.pdf', async (req, res) => {
   const x = await getFile(req);
+  await log(req, x, 'file.audit_pdf', 'Downloaded the audit trail');
+  await checkBulkAccess(req);
   const pdf = await auditPdf(`Audit trail — ${CT[x.type].n} — ${pname(x.people[0])}`, (await fileLog(req.user.firmId, x.id)).reverse());
   res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': 'attachment; filename="audit-trail.pdf"', 'Cache-Control': 'no-store' });
   res.send(pdf);
@@ -390,6 +396,7 @@ r.post('/files/:id/export', async (req, res) => {
     await bump(c, x.id);
     await log(req, x, 'file.exported', 'Application package built and downloaded', c);
   });
+  await checkBulkAccess(req);
 
   const zip = new ZipArchive({ zlib: { level: 9 } });
   res.set({ 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="${safeName(`${pname(x.people.find(p => p.role !== 'sp') || x.people[0])} - ${t.n}`)}.zip"`, 'Cache-Control': 'no-store' });

@@ -2,6 +2,24 @@
 
 This guide takes you from nothing to a live, secure Landed site for your firm. Budget about 1–2 hours the first time. Where it says **you**, it's something only you can do (accounts, payments, legal decisions). The rest is copy-and-paste.
 
+## Try it on your own computer first (free)
+
+You can run the whole app on your laptop before paying for anything. You don't need a server, domain, email account or API key. Emails are printed in the terminal window and signing links appear on screen, so you can sign as the "client" in another browser tab or on your phone.
+
+1. Install **Docker Desktop** (docker.com, free for personal use) and **Git**.
+2. In a terminal:
+   ```bash
+   git clone https://github.com/maryamjafarx-gif/Landed.git landed
+   cd landed
+   git checkout claude/ircc-form-software-landed-r79wq7   # until this is merged into main
+   docker compose -f docker-compose.demo.yml up --build
+   ```
+3. Open **http://localhost:3000**, create an account, open the sample file and follow [USER_GUIDE.md](USER_GUIDE.md).
+4. To try client signing on your phone, open the signing link on a phone that's on the same Wi-Fi, replacing `localhost` with your computer's local IP address (for example `http://192.168.1.20:3000/sign/...`).
+5. Stop with **Ctrl+C**. To delete all demo data: `docker compose -f docker-compose.demo.yml down -v`.
+
+Passport reading is the only feature that won't work in the demo. To try it, put your Claude API key in front of the command: `ANTHROPIC_API_KEY=sk-ant-... docker compose -f docker-compose.demo.yml up`. Don't put real client data in the demo: it uses a published demo encryption key.
+
 ## What you need to get (shopping list)
 
 | # | What | Why | Suggested choice | Rough cost |
@@ -42,7 +60,7 @@ With Postmark:
 
 1. Go to console.anthropic.com, create an organization for your firm and add billing.
 2. **API keys → Create key**. Copy it (it starts with `sk-ant-`).
-3. Set a monthly spend limit under **Limits** so costs can't surprise you.
+3. Billing is prepaid: buy a small amount of credit to start (USD 5–10 lasts a long time when testing). Set a monthly spend limit under **Limits** so costs can't surprise you.
 4. Privacy: passport images are sent to Anthropic's API only when you press **Read with AI**. Mention this in your privacy notice / retainer (e.g. "we use secure service providers, including AI document processing, to prepare your application"). If your firm needs zero data retention, ask Anthropic sales about it for your organization.
 
 ## Step 4 — Install Landed
@@ -52,10 +70,12 @@ On the server:
 git clone https://github.com/maryamjafarx-gif/Landed.git landed && cd landed
 cp .env.example .env
 openssl rand -base64 32        # copy the output into MASTER_KEY in .env
-nano .env                      # fill in DOMAIN, DB_PASSWORD, SMTP_*, ANTHROPIC_API_KEY
+nano .env                      # fill in DOMAIN, DB_PASSWORD, SMTP_*, ANTHROPIC_API_KEY, ALERT_EMAIL
 docker compose up -d --build
 ```
 Open `https://app.yourfirm.ca`. The HTTPS certificate is issued automatically within a minute.
+
+Set **ALERT_EMAIL** to your own email address (or several, comma-separated). High-priority security alerts and IRCC page-change notices go there.
 
 **Write the MASTER_KEY down somewhere safe and offline** (e.g. your firm's password manager). Every client record and document is encrypted with it. Without it, backups can't be read.
 
@@ -78,10 +98,29 @@ Uploaded documents live in the `uploads` Docker volume (already encrypted). Copy
 
 ## Updating
 
+When a new version is ready (for example after IRCC changes a form):
 ```bash
-cd landed && git pull && docker compose up -d --build
+cd landed && ./scripts/update.sh
 ```
-Database changes are applied automatically at start-up.
+It backs up the database, downloads the new version, restarts, and checks Landed came back healthy. Database changes apply automatically. Updates are deliberately **not** installed automatically: an untested change going live in the middle of a client's signing is worse than a short wait.
+
+**Keeping up with IRCC changes.** IRCC publishes no feed or API for form changes, so Landed can't rewrite its own form list. Instead it **watches** IRCC's forms page, program delivery updates and notices every day, and emails ALERT_EMAIL when one changes. Then:
+1. Open the changed page and see whether it affects an application type in Landed (new form version, new form, removed form, new rule).
+2. If it does, the form list in `public/shared/rules.js` gets updated (ask your developer, or ask Claude).
+3. Deploy with `./scripts/update.sh`.
+
+To watch extra pages (for example CICC news, or the instruction guide for a program you use a lot), list them in `WATCH_URLS` in `.env`, separated by spaces. Run a check by hand any time with `docker compose exec app npm run check-ircc`.
+
+**Server security updates.** Turn on automatic operating-system security updates once:
+```bash
+apt-get install -y unattended-upgrades && dpkg-reconfigure -plow unattended-upgrades
+```
+
+## Monitoring
+
+- **Is it up?** Create a free monitor at UptimeRobot (or Better Stack) for `https://app.yourfirm.ca/healthz`. It emails or texts you if the site goes down.
+- **Security alerts:** see the table in [USER_GUIDE.md](USER_GUIDE.md) §12. They arrive by email immediately and are listed on each user's Security page.
+- **Breach plan:** [INCIDENT_RESPONSE.md](INCIDENT_RESPONSE.md). Fill in the contacts table before launch.
 
 ## Security summary
 
@@ -90,7 +129,9 @@ Database changes are applied automatically at start-up.
 - Sessions use HttpOnly, Secure, SameSite=Strict cookies with CSRF tokens. Strict security headers (CSP, HSTS, no framing) are set.
 - Each firm's data is isolated from every other firm's.
 - Signing links are single-person, expire after 14 days (configurable), are replaced when you resend, and stop working if the file changes after sending.
-- The audit trail is append-only and hash-chained, so editing or deleting an entry is detectable.
+- The audit trail is append-only and hash-chained, so editing or deleting an entry is detectable. Landed re-checks it every day and raises an urgent alert if it has been altered.
+- Security alerts are emailed immediately for: sign-ins from new devices, lockouts, repeated wrong 2-step codes, password/signature changes, 2-step verification turned off, and unusually many downloads.
+- The installable app (Add to Home Screen) caches only the app's own code, never client data.
 
 ## Things Landed does not do (yet)
 

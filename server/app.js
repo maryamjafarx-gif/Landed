@@ -21,7 +21,7 @@ export function createApp() {
       directives: {
         defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'", "'unsafe-inline'"],
         imgSrc: ["'self'", 'data:', 'blob:'], connectSrc: ["'self'"], fontSrc: ["'self'"],
-        objectSrc: ["'none'"], frameSrc: ["'self'"], frameAncestors: ["'none'"], baseUri: ["'self'"], formAction: ["'self'"],
+        objectSrc: ["'none'"], workerSrc: ["'self'"], manifestSrc: ["'self'"], frameSrc: ["'self'"], frameAncestors: ["'none'"], baseUri: ["'self'"], formAction: ["'self'"],
         upgradeInsecureRequests: config.isProd ? [] : null,
       },
     },
@@ -52,6 +52,8 @@ export function createApp() {
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));
 
   app.get('/sign/:token', (req, res) => res.sendFile(path.join(pub, 'sign.html')));
+  // The service worker and manifest must never be cached long, or updates get stuck.
+  app.get(['/sw.js', '/manifest.webmanifest'], (req, res, next) => { res.set('Cache-Control', 'no-cache'); next(); });
   app.use(express.static(pub, { index: 'index.html', maxAge: config.isProd ? '1h' : 0 }));
 
   app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars

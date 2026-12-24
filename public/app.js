@@ -11,6 +11,7 @@ let ME = null;      // signed-in user, firm, rep profile, csrf
 let LIST = null;    // file summaries
 let X = null;       // current file
 let TEAM = null;
+let SEC = null;     // security alerts + IRCC watch
 let pi = 0, sel = 0;
 let filt = { cat: 'all', where: 'all', q: '' };
 const flash = {};   // transient UI messages
@@ -30,7 +31,8 @@ async function api(method, path, body, { raw = false } = {}) {
   if (ME?.csrf) opts.headers['x-csrf-token'] = ME.csrf;
   if (body instanceof FormData) opts.body = body;
   else if (body !== undefined) { opts.headers['content-type'] = 'application/json'; opts.body = JSON.stringify(body); }
-  const r = await fetch('/api' + path, opts);
+  let r;
+  try { r = await fetch('/api' + path, opts); } catch { throw new Error('You’re offline or the server can’t be reached. Your last changes will save when you’re back online.'); }
   if (raw && r.ok) return r;
   const data = r.headers.get('content-type')?.includes('json') ? await r.json() : {};
   // Session expired while working: go back to sign-in (only once — never loop on /me).
@@ -107,7 +109,14 @@ async function route() {
     return render();
   }
   if (X) { await saveNow(); X = null; }
-  if (['#profile', '#security', '#team'].includes(h)) { if (h === '#team') TEAM = await api('GET', '/team').catch(() => null); return render(); }
+  if (['#profile', '#security', '#team'].includes(h)) {
+    if (h === '#team') TEAM = await api('GET', '/team').catch(() => null);
+    if (h === '#security') {
+      const [ev, w] = await Promise.all([api('GET', '/security/events').catch(() => ({ events: [] })), ME.user.role === 'owner' ? api('GET', '/security/watch').catch(() => null) : null]);
+      SEC = { events: ev.events, watch: w };
+    }
+    return render();
+  }
   LIST = await api('GET', '/files').catch(e => { toast(e.message, true); return []; });
   render();
 }
@@ -183,12 +192,30 @@ function done(k) {
 }
 
 /* ---------- home ---------- */
+/* ---------- install as an app (Add to Home Screen) ---------- */
+let installPrompt = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; if (ME && !X && ['', '#home'].includes(location.hash)) render(); });
+addEventListener('appinstalled', () => { installPrompt = null; localStorage.setItem('landed-install-dismissed', '1'); toast('Landed is installed. Open it from your home screen.'); });
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function installTip() {
+  if (standalone() || localStorage.getItem('landed-install-dismissed')) return '';
+  const close = '<button class="linkbtn" id="installNo">Not now</button>';
+  if (installPrompt) return `<div class="panel installtip"><span><b>Install Landed as an app</b> — open it from your home screen or dock, full screen, like any other app.</span><span class="row"><button class="pri" id="installYes">Install</button>${close}</span></div>`;
+  if (isIOS()) return `<div class="panel installtip"><span><b>Add Landed to your home screen:</b> tap the Share button <span aria-hidden="true">⬆︎</span> in Safari, then <b>Add to Home Screen</b>.</span>${close}</div>`;
+  return '';
+}
+const offlineBar = () => { document.querySelector('.offline')?.remove(); if (!navigator.onLine) { const d = document.createElement('div'); d.className = 'offline'; d.setAttribute('role', 'status'); d.textContent = 'You’re offline. Changes will save when the connection is back.'; document.body.appendChild(d); } };
+addEventListener('offline', offlineBar);
+addEventListener('online', () => { offlineBar(); flush(); });
+if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+
 function vHome() {
   const list = C.filter(t => (filt.cat === 'all' || t.cat === filt.cat) && (filt.where === 'all' || t.w === 'both' || t.w === filt.where) && (t.n + ' ' + t.d + ' ' + t.forms.map(x => x.code).join(' ')).toLowerCase().includes(filt.q.toLowerCase()));
   const files = LIST || [];
   const repWarn = repMissing(ME.rep).length || !ME.hasSignature;
   return `${repWarn ? `<div class="panel notice"><b>Finish your setup:</b> ${repMissing(ME.rep).length ? 'complete your practitioner profile' : ''}${repMissing(ME.rep).length && !ME.hasSignature ? ' and ' : ''}${!ME.hasSignature ? 'save your signature' : ''} before sending documents. <a href="#profile">Open profile</a></div>` : ''}
-${!ME.features.email ? '<div class="panel notice"><b>Email is not set up on this server yet.</b> Signing links are shown on screen instead of emailed. See docs/SETUP.md → Email.</div>' : ''}
+${installTip()}${!ME.features.email ? '<div class="panel notice"><b>Email is not set up on this server yet.</b> Signing links are shown on screen instead of emailed. See docs/SETUP.md → Email.</div>' : ''}
 ${files.length ? `<div class="panel"><div class="row sp"><h2>Client files</h2><span class="mute">${files.length} file${files.length > 1 ? 's' : ''}</span></div><table class="stack files"><thead><tr><th>Client</th><th>Application</th><th>Status</th><th></th></tr></thead><tbody>${files.map(x => `<tr><td><b>${esc(x.client || 'New client')}</b>${x.sponsor != null ? `<br><span class="mute">Sponsor: ${esc(x.sponsor || '—')}</span>` : ''}</td><td>${esc(CT[x.type].n)} · ${whereTxt(x.where)}</td><td>${esc(x.status)}</td><td><button data-open="${x.id}">Open</button> <button data-del="${x.id}" aria-label="Delete file">Delete</button></td></tr>`).join('')}</tbody></table></div>` : ''}
 <div class="panel"><div class="row sp"><h2>Start a new application</h2><button id="sample">Open a sample file</button></div>
 <input id="q" type="search" placeholder="Search: spousal, PGWP, IMM 5710…" value="${esc(filt.q)}" aria-label="Search applications" style="margin:8px 0 12px">
@@ -285,7 +312,21 @@ function vSecurity() {
   return `<div class="cols"><div class="panel"><h2>Change password</h2><form id="fPw"><label>Current password<input id="pwCur" type="password" autocomplete="current-password" required></label><label style="margin-top:10px">New password (12+ characters)<input id="pwNew" type="password" autocomplete="new-password" required></label><button class="pri" style="margin-top:14px">Change password</button></form></div>
 <div class="panel"><h2>2-step verification</h2>${ME.user.totp ? `<p><span class="tag ok">On</span> You’re asked for a code from your authenticator app when you sign in.</p><form id="fTotpOff"><label>Password to turn it off<input id="totpPw" type="password" autocomplete="current-password" required></label><button style="margin-top:12px">Turn off</button></form>`
     : flash.totp ? `<p>Scan this QR code with Google Authenticator, Microsoft Authenticator, 1Password or Authy, then enter the 6-digit code.</p><img class="qr" src="${flash.totp.qr}" alt="QR code for your authenticator app"><p class="mute">Can’t scan? Enter this key: <code>${esc(flash.totp.secret)}</code></p><form id="fTotpOn"><label>6-digit code<input id="totpCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label><button class="pri" style="margin-top:12px">Turn on</button></form>`
-      : '<p>Protect client files with a code from your phone in addition to your password. Strongly recommended.</p><button class="pri" id="totpSetup">Set up 2-step verification</button>'}</div></div>`;
+      : '<p>Protect client files with a code from your phone in addition to your password. Strongly recommended.</p><button class="pri" id="totpSetup">Set up 2-step verification</button>'}</div></div>
+${vSecurityEvents()}${vWatch()}`;
+}
+const SEV = { low: ['', 'Notice'], medium: ['warn', 'Notice'], high: ['bad', 'Alert'], critical: ['bad', 'URGENT'] };
+const when = t => new Date(t).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+function vSecurityEvents() {
+  const ev = SEC?.events || [];
+  return `<div class="panel" style="margin-top:16px"><h2>Security alerts</h2><p class="mute">Landed emails ${ME.user.role === 'owner' ? 'you and the person affected' : 'you and your firm owner'} straight away when something unusual happens: an account locked by wrong passwords, a sign-in from a new device, a password or signature change, 2-step verification turned off, unusually many downloads, or a change to the audit history.</p>
+${ev.length ? `<table class="stack"><thead><tr><th>When</th><th>What happened</th>${ME.user.role === 'owner' ? '<th>Account</th>' : ''}<th>IP address</th></tr></thead><tbody>${ev.map(e => `<tr><td>${esc(when(e.at))}</td><td><span class="tag ${SEV[e.severity]?.[0] || ''}">${SEV[e.severity]?.[1] || 'Notice'}</span> <b>${esc(e.title)}</b><br><span class="mute">${esc(e.detail)}</span></td>${ME.user.role === 'owner' ? `<td>${esc(e.who || '—')}</td>` : ''}<td>${esc(e.ip || '—')}</td></tr>`).join('')}</tbody></table>` : '<p><span class="tag ok">Nothing unusual</span> No security alerts yet.</p>'}</div>`;
+}
+function vWatch() {
+  const w = SEC?.watch;
+  if (!w) return '';
+  return `<div class="panel" style="margin-top:16px"><h2>IRCC page watch</h2><p class="mute">Landed checks official IRCC pages every day and emails ${w.alertsTo ? 'the alert address' : 'the server log (set ALERT_EMAIL to get emails)'} when one changes, so the form list can be checked and updated.</p>
+${w.pages.length ? `<table class="stack"><thead><tr><th>Page</th><th>Last checked</th><th>Last change seen</th></tr></thead><tbody>${w.pages.map(p => `<tr><td style="word-break:break-all">${esc(p.url.replace(/^https:\/\/www\.canada\.ca\/en\/immigration-refugees-citizenship\//, 'IRCC › '))}${p.error ? ` <span class="tag bad">can’t read: ${esc(p.error)}</span>` : ''}</td><td>${p.checked_at ? esc(when(p.checked_at)) : '—'}</td><td>${p.changed_at ? esc(when(p.changed_at)) : 'No change yet'}</td></tr>`).join('')}</tbody></table>` : '<p class="mute">No checks have run yet. The first check runs a few minutes after the server starts (when WATCH_ENABLED is on).</p>'}</div>`;
 }
 function vTeam() {
   if (!TEAM) return '<p class="mute">Team is available to the firm owner.</p>';
@@ -372,6 +413,8 @@ main.addEventListener('click', guard(async e => {
   if (d.new) { const f = await api('POST', '/files', { type: d.new, where: d.w }); X = f; pi = 0; return go(`#/files/${f.id}/intake`); }
   if (d.open) { pi = 0; return go(`#/files/${d.open}/intake`); }
   if (d.del) { if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Tap again to delete'; return; } await api('DELETE', `/files/${d.del}`); toast('File deleted.'); return route(); }
+  if (b.id === 'installYes' && installPrompt) { installPrompt.prompt(); const c = await installPrompt.userChoice; installPrompt = null; if (c.outcome !== 'accepted') localStorage.setItem('landed-install-dismissed', '1'); return render(); }
+  if (b.id === 'installNo') { localStorage.setItem('landed-install-dismissed', '1'); return render(); }
   if (b.id === 'sample') { const f = await api('POST', '/files/sample'); X = f; pi = 0; return go(`#/files/${f.id}/intake`); }
   if (b.id === 'saveRep') { const c = $('#pad-rep'); if (!c.dataset.ink) return toast('Draw your signature first.', true); ME = await api('PUT', '/me/signature', { dataUrl: c.toDataURL('image/png') }); toast('Signature saved.'); return render(); }
   if (d.clear) return initPad($('#pad-' + d.clear));
@@ -424,4 +467,5 @@ $('#band').addEventListener('click', guard(async e => {
   await saveNow(); await api('POST', '/auth/logout'); ME = null; X = null; LIST = null; go('#login');
 }));
 
+offlineBar();
 route();
