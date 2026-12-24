@@ -7,7 +7,7 @@ import { canonicalCountry } from './countries.js';
 /* ---------- person fields ---------- */
 export const PF = [
   ['family', 'Family name (as on passport)', 'Identity'], ['given', 'Given name(s)', 'Identity'], ['dob', 'Date of birth', 'Identity', 'date'],
-  ['sex', 'Sex', 'Identity'], ['birthCity', 'City of birth', 'Identity'], ['birthCountry', 'Country of birth', 'Identity'], ['citizenship', 'Country of citizenship', 'Identity'],
+  ['sex', 'Sex', 'Identity'], ['birthCountry', 'Country of birth', 'Identity'], ['birthCity', 'City of birth', 'Identity'], ['citizenship', 'Country of citizenship', 'Identity'],
   ['passportNo', 'Passport number', 'Passport'], ['passportCountry', 'Passport issuing country', 'Passport'], ['passportIssue', 'Passport issue date', 'Passport', 'date'], ['passportExpiry', 'Passport expiry date', 'Passport', 'date'],
   ['marital', 'Marital status', 'Personal'], ['occupation', 'Current occupation', 'Personal'],
   ['email', 'Email', 'Contact', 'email'], ['phone', 'Phone', 'Contact', 'tel'], ['address', 'Mailing address', 'Contact'], ['residence', 'Country of residence', 'Contact'],
@@ -48,6 +48,7 @@ const COUNTRY_FIELDS = ['birthCountry', 'citizenship', 'passportCountry', 'resid
 export const KIND = {
   sex: { select: SEX }, marital: { select: MARITAL.map(m => [m, m]) }, prov: { select: PROVINCES.map(m => [m, m]) },
   ...Object.fromEntries(COUNTRY_FIELDS.map(k => [k, { country: 1 }])),
+  birthCity: { city: 'birthCountry' }, // suggestions only — any place can be typed
   phone: { filter: 'phone', mode: 'tel', max: 22, ph: '+90 532 123 4567' },
   passportNo: { filter: 'alnum', upper: 1, max: 12 },
   uci: { filter: 'uci', mode: 'numeric', max: 12, ph: '0000-0000 or 00-0000-0000' },

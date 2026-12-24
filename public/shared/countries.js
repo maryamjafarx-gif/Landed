@@ -17,6 +17,7 @@ Romania|Russia=Russian Federation|Rwanda|Saint Kitts and Nevis=St Kitts|Saint Lu
 Taiwan|Tajikistan|Tanzania|Thailand|Timor-Leste=East Timor|Togo|Tonga|Trinidad and Tobago|Tunisia|Türkiye=Turkey;Turkiye|Turkmenistan|Tuvalu
 Uganda|Ukraine|United Arab Emirates=UAE;Emirates|United Kingdom=UK;Great Britain;Britain;England;Scotland;Wales;Northern Ireland|United States=USA;US;United States of America;America|Uruguay|Uzbekistan
 Vanuatu|Vatican City=Holy See|Venezuela|Vietnam=Viet Nam|Yemen|Zambia|Zimbabwe
+American Samoa|Anguilla|Aruba|Bermuda|Bonaire, Sint Eustatius and Saba=Caribbean Netherlands;Bonaire|British Virgin Islands|Cayman Islands|Cook Islands|Curaçao=Curacao|Falkland Islands=Malvinas|Faroe Islands|French Guiana|French Polynesia=Tahiti|Gibraltar|Greenland|Guadeloupe|Guam|Guernsey|Isle of Man|Jersey|Martinique|Mayotte|Montserrat|New Caledonia|Niue|Northern Mariana Islands|Réunion=Reunion|Saint Barthélemy=St Barts|Saint Helena|Saint Martin (French part)=Saint Martin;St Martin|Saint Pierre and Miquelon|Sint Maarten (Dutch part)=Sint Maarten|Turks and Caicos Islands|United States Virgin Islands=US Virgin Islands;U.S. Virgin Islands|Wallis and Futuna|Western Sahara
 Stateless|Former USSR=Soviet Union;USSR|Former Yugoslavia=Yugoslavia|Former Czechoslovakia=Czechoslovakia`;
 
 export const COUNTRIES = [], ALIASES = {};
@@ -26,6 +27,8 @@ for (const item of RAW.split(/[|\n]/)) {
   ALIASES[name] = al ? al.split(';') : [];
 }
 export const fold = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’']/g, "'").toLowerCase().replace(/\s+/g, ' ').trim();
+const LAST = c => c === 'Stateless' || c.startsWith('Former ');
+COUNTRIES.sort((a, b) => (LAST(a) - LAST(b)) || a.localeCompare(b, 'en'));
 const EXACT = new Map();
 for (const c of COUNTRIES) { EXACT.set(fold(c), c); for (const a of ALIASES[c]) EXACT.set(fold(a), c); }
 // Forms that say "Turkey (Türkiye)" or "Republic of Turkey" also resolve.

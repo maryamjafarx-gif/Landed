@@ -46,3 +46,7 @@ prototype/         The original single-file prototype
 scripts/update.sh  Safe one-command update (backup, pull, restart, health check)
 docs/              Setup guide, user guide with screenshots, breach plan
 ```
+
+## Data credits
+
+City suggestions use place names from [GeoNames](https://www.geonames.org/) (CC BY 4.0), via the [all-the-cities](https://www.npmjs.com/package/all-the-cities) package. `scripts/build-cities.mjs` rebuilds `server/data/cities.txt.gz`.

@@ -1,3 +1,4 @@
+import { suggestCities, hasCities } from '../lib/cities.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import QRCode from 'qrcode';
@@ -153,6 +154,10 @@ r.post('/auth/accept-invite', async (req, res) => {
 /* ---------- signed-in user ---------- */
 const auth = requireAuth();
 r.get('/me', auth, async (req, res) => res.json(await me(req.user.id, req.csrf)));
+r.get('/cities', auth, (req, res) => {
+  const country = String(req.query.country || '').slice(0, 80), q = String(req.query.q || '').slice(0, 60);
+  res.set('Cache-Control', 'private, max-age=3600').json({ cities: suggestCities(country, q), known: hasCities(country) });
+});
 
 r.put('/me/profile', auth, async (req, res) => {
   const b = parse(z.object({ role: z.enum(ROLES), name: str(200), lic: str(40), firm: str(200), addr: str(300), phone: str(60), email: z.union([email, z.literal('')]) }), req.body);

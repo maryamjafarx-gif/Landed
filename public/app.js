@@ -245,6 +245,7 @@ const fieldHTML = (sc, k, l, ty, c) => {
   let control;
   if (K.select) control = `<select ${attrs}><option value="">Choose…</option>${K.select.map(([val, lab]) => `<option value="${esc(val)}" ${val === v ? 'selected' : ''}>${esc(lab)}</option>`).join('')}${v && !K.select.some(o => o[0] === v) ? `<option value="${esc(v)}" selected>${esc(v)} (not an option)</option>` : ''}</select>`;
   else if (K.country) control = `<input ${attrs} value="${esc(v)}" data-combo="country" role="combobox" aria-autocomplete="list" aria-expanded="false" autocomplete="off" placeholder="Start typing a country">`;
+  else if (K.city) control = `<input ${attrs} value="${esc(v)}" data-combo="city" data-in="${K.city}" role="combobox" aria-autocomplete="list" aria-expanded="false" autocomplete="off" placeholder="Start typing — or type any town or village">`;
   else control = `<input ${attrs} type="${ty || 'text'}" value="${esc(v)}"${K.mode ? ` inputmode="${K.mode}"` : ''}${K.max ? ` maxlength="${K.max}"` : ''}${'min' in K ? ` min="${K.min}"` : ''}${'maxv' in K ? ` max="${K.maxv}"` : ''}${K.ph ? ` placeholder="${esc(K.ph)}"` : ''}${K.upper ? ' autocapitalize="characters"' : ''}${ty === 'number' ? ' step="any"' : ''}>`;
   return `<div class="field ${miss ? 'miss' : prob ? 'bad' : c && !c.ok ? 'ai' : ''}"><div class="fhead"><label for="${id}">${esc(l)}</label>${miss ? '<span class="tag bad">couldn’t read</span>' : c && c.src !== 'typed' ? `<span class="tag ${c.ok ? 'ok' : 'ai'}">${c.ok ? 'verified' : 'AI'}</span>` : ''}</div>${control}${miss ? `<span class="hint">Couldn’t read this from ${esc(c.src)}. Type it in from the original.</span>` : prob ? `<span class="hint err" id="${id}-err">${esc(prob)}</span>` : c && !c.ok ? `<button class="linkbtn" data-vf="${sc}:${k}" style="margin-top:4px">Matches the document — verify</button>` : ''}</div>`;
 };
@@ -367,10 +368,13 @@ ${TEAM.invites.length ? `<p class="mute">Pending invitations: ${TEAM.invites.map
 
 /* ---------- country list (type to filter, pick one) ---------- */
 const combo = (() => {
-  let ul = null, input = null, items = [], active = -1;
+  let ul = null, input = null, items = [], active = -1, note = '', seq = 0, timer = null;
   const place = () => { if (!ul || !input) return; const r = input.getBoundingClientRect(); Object.assign(ul.style, { left: r.left + 'px', top: r.bottom + 4 + 'px', width: Math.max(r.width, 220) + 'px' }); };
   const draw = () => {
-    ul.innerHTML = items.length ? items.map((c, i) => `<li role="option" id="cb-${i}" data-i="${i}" aria-selected="${i === active}" class="${i === active ? 'on' : ''}">${esc(c)}</li>`).join('') : '<li class="none">No country matches. Check the spelling.</li>';
+    const city = input.dataset.combo === 'city';
+    if (city && !items.length && !note) { ul.hidden = true; return; }
+    ul.hidden = false;
+    ul.innerHTML = (items.length ? items.map((c, i) => `<li role="option" id="cb-${i}" data-i="${i}" aria-selected="${i === active}" class="${i === active ? 'on' : ''}">${esc(c)}</li>`).join('') : '') + (note ? `<li class="none">${esc(note)}</li>` : !items.length ? '<li class="none">No country matches. Check the spelling.</li>' : '');
     input.setAttribute('aria-activedescendant', active >= 0 ? 'cb-' + active : '');
   };
   const pick = c => { const t = input; t.value = c; close(); t.dispatchEvent(new Event('change', { bubbles: true })); };
@@ -381,9 +385,24 @@ const combo = (() => {
       addEventListener('scroll', place, true); addEventListener('resize', place);
     }
     input = t; t.setAttribute('aria-controls', 'comboList'); t.setAttribute('aria-expanded', 'true');
-    items = matchCountries(t.value, 8); active = t.value ? 0 : -1; ul.hidden = false; draw(); place();
+    if (t.dataset.combo === 'city') return cities(t);
+    items = matchCountries(t.value, 8); active = t.value ? 0 : -1; note = ''; draw(); place();
   }
-  function close() { if (ul) ul.hidden = true; input?.setAttribute('aria-expanded', 'false'); input = null; }
+  // Cities come from the server, for the country chosen in the matching country field.
+  function cities(t) {
+    const p = X?.people[pi], country = p ? pv(p, t.dataset.in) : '';
+    if (!country) { items = []; active = -1; note = 'Choose the country of birth first to see suggestions. You can still type any place.'; draw(); place(); return; }
+    clearTimeout(timer);
+    const my = ++seq, q = t.value;
+    timer = setTimeout(async () => {
+      let r; try { r = await api('GET', `/cities?country=${encodeURIComponent(country)}&q=${encodeURIComponent(q)}`); } catch { return; }
+      if (my !== seq || input !== t) return;
+      items = r.cities.filter(c => c !== q); active = -1;
+      note = '';
+      draw(); place();
+    }, 120);
+  }
+  function close() { seq++; clearTimeout(timer); if (ul) ul.hidden = true; input?.setAttribute('aria-expanded', 'false'); input = null; }
   function key(e) {
     if (!ul || ul.hidden || input !== e.target) { if (e.key === 'ArrowDown') open(e.target); return; }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); active = (active + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length; draw(); }
@@ -391,7 +410,8 @@ const combo = (() => {
     else if (e.key === 'Tab' && active >= 0 && input.value) { input.value = items[active]; close(); }
     else if (e.key === 'Escape') close();
   }
-  return { open, close, key };
+  const closeIf = t => { if (input === t) close(); };
+  return { open, close, closeIf, key };
 })();
 
 
@@ -489,7 +509,8 @@ main.addEventListener('input', e => {
   if (t.id === 'q') { filt.q = t.value; const pos = t.selectionStart; render(); const q = $('#q'); q.focus(); q.setSelectionRange(pos, pos); return; }
   if (!X) return;
   const d = t.dataset;
-  if (d.combo) return combo.open(t);
+  if (d.combo === 'country') return combo.open(t);
+  if (d.combo === 'city') combo.open(t);
   const key = d.p ?? d.a;
   if (key && KIND[key]?.filter) {
     const clean = cleanInput(key, t.value);
@@ -502,7 +523,7 @@ main.addEventListener('input', e => {
 });
 main.addEventListener('focusin', e => { lastFocus = e.target; if (e.target.dataset?.combo) combo.open(e.target); });
 main.addEventListener('keydown', e => { if (e.target.dataset?.combo) combo.key(e); });
-main.addEventListener('focusout', e => { if (e.target.dataset?.combo) setTimeout(() => { if (document.activeElement !== e.target) combo.close(); }, 0); });
+main.addEventListener('focusout', e => { if (e.target.dataset?.combo) setTimeout(() => { if (document.activeElement !== e.target) combo.closeIf(e.target); }, 0); });
 // Date boxes briefly lose focus while you type the year, so wait and check focus really moved on.
 main.addEventListener('focusout', e => {
   if (rendering || !renderOnLeave) return;
@@ -513,7 +534,8 @@ main.addEventListener('change', guard(async e => {
   const t = e.target, d = t.dataset;
   if (d.rep) { const rep = { ...ME.rep, [d.rep]: t.value.trim() }; ME = await api('PUT', '/me/profile', rep); setSaving('Saved'); return; } // saved quietly; no re-render so a drawn signature isn't lost
   if (!X) return;
-  if (d.combo) {
+  if (d.combo === 'city') combo.close();
+  if (d.combo === 'country') {
     const raw = t.value.trim(), m = raw ? canonicalCountry(raw) || (matchCountries(raw, 2).length === 1 ? matchCountries(raw, 2)[0] : '') : '';
     combo.close();
     if (raw && !m) { toast(`“${raw}” isn’t in the country list. Start typing and pick from the list.`, true); const old = d.t !== undefined ? X.people[pi].travel[d.t].country : (d.p !== undefined ? X.people[pi].c[d.p]?.v : X.app[d.a]?.v); t.value = old || ''; return; }
