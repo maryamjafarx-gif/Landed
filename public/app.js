@@ -1,7 +1,9 @@
 import {
   PF, PL, ID, A, C, CT, CATS, ROLES, IRBOK, ROLE, REL, DOC_TYPES, LANGS, OPTIONAL_APP,
   whereTxt, pv, av, pname, adult, contact, formsFor, esign, missing, repMissing, repDocs, issues, unverified, readiness, agreementSections, appKeysFor,
+  KIND, fieldProblem, cleanInput, formatUci,
 } from '/shared/rules.js';
+import { matchCountries, canonicalCountry } from '/shared/countries.js';
 import { checkPhoto } from '/quality.js';
 
 /* ---------- utilities ---------- */
@@ -86,6 +88,10 @@ const editing = () => { const a = document.activeElement; return !!a && main.con
 /** Redraw after the browser has finished moving focus (e.g. on Tab or a click into the next field). */
 let renderTimer = null;
 const renderSoon = () => { clearTimeout(renderTimer); renderTimer = setTimeout(render, 0); };
+/** Redraw once the person has left this field. Date fields fire "change" while you are still typing the year,
+ *  and redrawing then throws the cursor out of the date (03/18/1994 became 1990-09-04). */
+let renderOnLeave = null, lastFocus = null, rendering = false;
+const renderAfter = t => { if (document.activeElement === t || lastFocus === t) renderOnLeave = t; else renderSoon(); };
 async function saveNow() { clearTimeout(saveTimer); await flush(); while (saving) await new Promise(r => setTimeout(r, 50)); }
 
 /* ---------- routing ---------- */
@@ -234,9 +240,15 @@ ${files.length ? `<div class="panel"><div class="row sp"><h2>Client files</h2><s
 
 /* ---------- intake ---------- */
 const fieldHTML = (sc, k, l, ty, c) => {
-  const miss = c?.miss && !c.v;
-  return `<div class="field ${miss ? 'miss' : c && !c.ok ? 'ai' : ''}"><div class="fhead"><label for="${sc}-${k}">${esc(l)}</label>${miss ? '<span class="tag bad">couldn’t read</span>' : c && c.src !== 'typed' ? `<span class="tag ${c.ok ? 'ok' : 'ai'}">${c.ok ? 'verified' : 'AI'}</span>` : ''}</div><input id="${sc}-${k}" data-${sc}="${k}" type="${ty || 'text'}" value="${esc(c?.v || '')}" ${sc === 'p' && k === 'sex' ? 'maxlength="1"' : ''}>${miss ? `<span class="hint">Couldn’t read this from ${esc(c.src)}. Type it in from the original.</span>` : c && !c.ok ? `<button class="linkbtn" data-vf="${sc}:${k}" style="margin-top:4px">Matches the document — verify</button>` : ''}</div>`;
+  const miss = c?.miss && !c.v, K = KIND[k] || {}, v = c?.v || '', id = `${sc}-${k}`, prob = fieldProblem(k, v);
+  const attrs = `id="${id}" data-${sc}="${k}"${prob ? ` aria-invalid="true" aria-describedby="${id}-err"` : ''}`;
+  let control;
+  if (K.select) control = `<select ${attrs}><option value="">Choose…</option>${K.select.map(([val, lab]) => `<option value="${esc(val)}" ${val === v ? 'selected' : ''}>${esc(lab)}</option>`).join('')}${v && !K.select.some(o => o[0] === v) ? `<option value="${esc(v)}" selected>${esc(v)} (not an option)</option>` : ''}</select>`;
+  else if (K.country) control = `<input ${attrs} value="${esc(v)}" data-combo="country" role="combobox" aria-autocomplete="list" aria-expanded="false" autocomplete="off" placeholder="Start typing a country">`;
+  else control = `<input ${attrs} type="${ty || 'text'}" value="${esc(v)}"${K.mode ? ` inputmode="${K.mode}"` : ''}${K.max ? ` maxlength="${K.max}"` : ''}${'min' in K ? ` min="${K.min}"` : ''}${'maxv' in K ? ` max="${K.maxv}"` : ''}${K.ph ? ` placeholder="${esc(K.ph)}"` : ''}${K.upper ? ' autocapitalize="characters"' : ''}${ty === 'number' ? ' step="any"' : ''}>`;
+  return `<div class="field ${miss ? 'miss' : prob ? 'bad' : c && !c.ok ? 'ai' : ''}"><div class="fhead"><label for="${id}">${esc(l)}</label>${miss ? '<span class="tag bad">couldn’t read</span>' : c && c.src !== 'typed' ? `<span class="tag ${c.ok ? 'ok' : 'ai'}">${c.ok ? 'verified' : 'AI'}</span>` : ''}</div>${control}${miss ? `<span class="hint">Couldn’t read this from ${esc(c.src)}. Type it in from the original.</span>` : prob ? `<span class="hint err" id="${id}-err">${esc(prob)}</span>` : c && !c.ok ? `<button class="linkbtn" data-vf="${sc}:${k}" style="margin-top:4px">Matches the document — verify</button>` : ''}</div>`;
 };
+
 function vIntake() {
   const x = X, t = CT[x.type], p = x.people[pi] || x.people[0], groups = [...new Set(PF.map(q => q[2]))];
   const mine = (x.documents || []).filter(d => d.personId === p.id);
@@ -248,19 +260,20 @@ ${p.role === 'dep' ? `<div class="panel row sp"><label style="flex:1">Relationsh
 <div class="thumbs">${mine.map(d => `<div class="thumb">${d.mime.startsWith('image/') ? `<a href="/api/files/${x.id}/docs/${d.id}" target="_blank" rel="noopener"><img data-doc="/api/files/${x.id}/docs/${d.id}" alt="${esc(d.type)}"></a>` : `<a href="/api/files/${x.id}/docs/${d.id}" target="_blank" rel="noopener" style="text-decoration:none"><div class="pdf">PDF</div></a>`}<select data-dt="${d.id}" aria-label="Document type">${DOC_TYPES.map(o => `<option ${d.type === o ? 'selected' : ''}>${o}</option>`).join('')}</select><div style="margin-top:4px;overflow-wrap:anywhere">${esc(d.name)}</div><div class="row sp" style="margin-top:4px"><span class="tag ${d.status === 'read' ? 'ok' : d.status === 'retake' ? 'bad' : d.status === 'failed' ? 'warn' : ''}">${{ read: 'Read ✓', failed: 'Couldn’t read', reading: 'Reading…', not_read: 'Not read yet', retake: 'Retake photo' }[d.status] || esc(d.status)}</span><button class="linkbtn" data-ddel="${d.id}">Delete</button></div></div>`).join('')}</div>
 ${mine.length && ME.features.ai ? `<div class="row" style="margin-top:12px"><button class="pri" id="extract" ${unread.length ? '' : 'disabled'}>${unread.length ? `Read ${unread.length} document${unread.length > 1 ? 's' : ''} with AI` : 'All documents read'}</button><span class="mute" id="exNote">${esc(flash.ex || '')}</span></div>` : ''}
 ${flash.qc ? `<div class="notice bad qcheck" role="alert"><b>This photo may be hard to read.</b><ul class="issues">${flash.qc.bad.map(u => `<li>${esc(u)}</li>`).join('')}</ul><p class="mute" style="margin:6px 0 0">For best results: lay the document flat, use good light, avoid glare, and fit all four corners in the picture.</p><div class="row"><button class="pri" id="qcRetake">Choose another photo</button><button id="qcAnyway">Upload anyway</button></div></div>` : ''}${flash.retake?.length ? `<div class="notice bad" role="alert" style="margin-top:12px"><b>Please upload a clearer photo</b><ul class="issues">${flash.retake.map(u => `<li>${esc(u)}</li>`).join('')}</ul></div>` : ''}${flash.unclear?.length ? `<div class="notice" style="margin-top:12px"><b>Check carefully:</b><ul class="issues">${flash.unclear.map(u => `<li>${esc(u)}</li>`).join('')}</ul></div>` : ''}</div>
-<div class="panel"><h2>${esc(pname(p))} · personal details</h2><p class="mute">Pink outline = read by AI, not yet verified. Typed values count as verified.</p>
+<div class="panel"><h2>${esc(pname(p))} · personal details</h2><p class="mute">Everything you type saves automatically. Pink outline = read by AI, not yet verified. Typed values count as verified.</p>
 ${groups.map(g => `<h3 style="margin:16px 0 8px">${g}</h3><div class="grid">${PF.filter(q => q[2] === g).map(([k, l, , ty]) => fieldHTML('p', k, l, ty, p.c[k])).join('')}</div>`).join('')}</div>
 <div class="panel"><div class="row sp"><h2>Travel history</h2><button id="addT">Add entry</button></div><p class="mute">Filled from passport stamps; used for travel and background questions.</p>
-${p.travel.length ? `<table class="stack"><thead><tr><th>Date</th><th>Country</th><th>Entry / exit</th><th>Port</th><th>Source</th><th></th></tr></thead><tbody>${p.travel.map((r, i) => `<tr><td><input type="date" data-t="${i}" data-k="date" value="${esc(r.date)}" aria-label="Date"></td><td><input data-t="${i}" data-k="country" value="${esc(r.country)}" aria-label="Country"></td><td><select data-t="${i}" data-k="dir" aria-label="Direction">${['entry', 'exit', 'unknown'].map(o => `<option ${r.dir === o ? 'selected' : ''}>${o}</option>`).join('')}</select></td><td><input data-t="${i}" data-k="port" value="${esc(r.port)}" aria-label="Port"></td><td>${r.ok ? '<span class="tag ok">verified</span>' : `<button data-tok="${i}">Verify</button>`}</td><td><button data-tdel="${i}">Remove</button></td></tr>`).join('')}</tbody></table>` : '<p class="mute">No travel entries yet.</p>'}</div>
+${p.travel.length ? `<table class="stack"><thead><tr><th>Date</th><th>Country</th><th>Entry / exit</th><th>Port</th><th>Source</th><th></th></tr></thead><tbody>${p.travel.map((r, i) => `<tr><td><input type="date" data-t="${i}" data-k="date" value="${esc(r.date)}" aria-label="Date"></td><td><input data-t="${i}" data-k="country" value="${esc(r.country)}" aria-label="Country" data-combo="country" role="combobox" aria-autocomplete="list" aria-expanded="false" autocomplete="off" id="t-${i}-country"></td><td><select data-t="${i}" data-k="dir" aria-label="Direction">${['entry', 'exit', 'unknown'].map(o => `<option ${r.dir === o ? 'selected' : ''}>${o}</option>`).join('')}</select></td><td><input data-t="${i}" data-k="port" value="${esc(r.port)}" aria-label="Port"></td><td>${r.ok ? '<span class="tag ok">verified</span>' : `<button data-tok="${i}">Verify</button>`}</td><td><button data-tdel="${i}">Remove</button></td></tr>`).join('')}</tbody></table>` : '<p class="mute">No travel entries yet.</p>'}</div>
 ${t.app.length ? `<div class="panel"><h2>Application details</h2><p class="mute">Shared by everyone in this file.</p><div class="grid">${appKeysFor(x).map(k => fieldHTML('a', k, A[k][0] + (OPTIONAL_APP.includes(k) ? ' — optional' : ''), A[k][1], x.app[k])).join('')}</div></div>` : ''}`;
 }
 
 /* ---------- forms ---------- */
 function vForms() {
   const x = X, t = CT[x.type], iss = issues(x, x.rep), appMiss = appKeysFor(x).filter(k => !OPTIONAL_APP.includes(k) && !av(x, k));
-  return `<div class="cols"><div>${x.people.map(p => `<div class="panel"><h2>${esc(pname(p))}</h2><p class="mute">${p.role === 'dep' ? esc(p.rel) : ROLE[p.role]}${adult(p) ? '' : ' · under 18'}</p>${formsFor(x, p).map(fm => { const m = missing(p, fm.req), pc = Math.round(100 * (fm.req.length - m.length) / fm.req.length); return `<div style="margin-top:14px"><div class="row sp"><h3>${esc(fm.code)} · ${esc(fm.t)}</h3><span class="tag ${pc === 100 ? 'ok' : 'warn'}">${pc}%</span></div><div class="meter"><i style="width:${pc}%"></i></div><p class="mute" style="margin:0">${fm.ch === 'portal' ? 'IRCC portal web form — the package includes a fill sheet; the applicant signs by typing their name in the portal.' : fm.ch === 'online' ? 'Online application — the package includes a fill sheet.' : 'Signed by the client through Landed’s email signing.'}${m.length ? ' Missing: ' + m.map(k => esc(PL[k])).join(', ') + '.' : ''}</p></div>`; }).join('')}</div>`).join('')}</div>
+  return `<div class="panel welcome"><h2 style="margin-top:0">These forms fill themselves</h2><p style="margin:0">You don’t upload IRCC forms here. Landed works out which forms this application needs and fills them from the <a href="#/files/${x.id}/intake">Intake</a>. Each bar shows how much of that form’s information is already filled in, and <b>Missing</b> lists what’s left. Fix anything under <b>Validation</b>, tick off the supporting documents as you collect them, then continue.</p></div>
+<div class="cols"><div>${x.people.map(p => `<div class="panel"><h2>${esc(pname(p))}</h2><p class="mute">${p.role === 'dep' ? esc(p.rel) : ROLE[p.role]}${adult(p) ? '' : ' · under 18'}</p>${formsFor(x, p).map(fm => { const m = missing(p, fm.req), pc = Math.round(100 * (fm.req.length - m.length) / fm.req.length); return `<div style="margin-top:14px"><div class="row sp"><h3>${esc(fm.code)} · ${esc(fm.t)}</h3><span class="tag ${pc === 100 ? 'ok' : 'warn'}">${pc}%</span></div><div class="meter"><i style="width:${pc}%"></i></div><p class="mute" style="margin:0">${fm.ch === 'portal' ? 'IRCC portal web form — the package includes a fill sheet; the applicant signs by typing their name in the portal.' : fm.ch === 'online' ? 'Online application — the package includes a fill sheet.' : 'Signed by the client through Landed’s email signing.'}${m.length ? ' Missing: ' + m.map(k => esc(PL[k])).join(', ') + '.' : ''}</p></div>`; }).join('')}</div>`).join('')}</div>
 <div>${t.irb ? stagePanel() : ''}<div class="panel"><h2>Validation</h2>${iss.length ? `<ul class="issues">${iss.map(([c, m]) => `<li><span class="${c}">${c === 'err' ? 'Error' : 'Check'}</span> ${esc(m)}</li>`).join('')}</ul>` : '<p><span class="tag ok">No issues found</span></p>'}${appMiss.length ? `<p class="mute">Application details missing: ${appMiss.map(k => esc(A[k][0])).join(', ')}.</p>` : ''}<p class="mute">Checks catch common mistakes. They don’t replace your review.</p></div>
-<div class="panel"><h2>Supporting documents</h2>${t.docs.map(d => `<label class="check"><input type="checkbox" data-doc="${esc(d)}" ${x.docs[d] ? 'checked' : ''}><span>${esc(d)}</span></label>`).join('')}<p class="mute">${t.docs.filter(d => x.docs[d]).length} of ${t.docs.length} collected</p></div></div></div>`;
+<div class="panel"><h2>Supporting documents</h2>${t.docs.map(d => `<label class="check"><input type="checkbox" data-doc="${esc(d)}" ${x.docs[d] ? 'checked' : ''}><span>${esc(d)}</span></label>`).join('')}<p class="mute" id="docCount">${t.docs.filter(d => x.docs[d]).length} of ${t.docs.length} collected</p></div></div></div>`;
 }
 function stagePanel() {
   const x = X, ok = IRBOK(x.rep.role), irb = x.stage === 'irb';
@@ -352,6 +365,36 @@ ${TEAM.invites.length ? `<p class="mute">Pending invitations: ${TEAM.invites.map
 <div class="panel"><h2>Invite someone</h2><p class="mute">Members can open and work on every file in the firm.</p><form id="fInviteTeam"><label>Email<input id="invEmail" type="email" required></label><button class="pri" style="margin-top:12px">Send invitation</button></form>${flash.invite ? `<div class="dev">Email isn’t set up, so share this invitation link yourself:<br>${esc(flash.invite)}</div>` : ''}</div></div>`;
 }
 
+/* ---------- country list (type to filter, pick one) ---------- */
+const combo = (() => {
+  let ul = null, input = null, items = [], active = -1;
+  const place = () => { if (!ul || !input) return; const r = input.getBoundingClientRect(); Object.assign(ul.style, { left: r.left + 'px', top: r.bottom + 4 + 'px', width: Math.max(r.width, 220) + 'px' }); };
+  const draw = () => {
+    ul.innerHTML = items.length ? items.map((c, i) => `<li role="option" id="cb-${i}" data-i="${i}" aria-selected="${i === active}" class="${i === active ? 'on' : ''}">${esc(c)}</li>`).join('') : '<li class="none">No country matches. Check the spelling.</li>';
+    input.setAttribute('aria-activedescendant', active >= 0 ? 'cb-' + active : '');
+  };
+  const pick = c => { const t = input; t.value = c; close(); t.dispatchEvent(new Event('change', { bubbles: true })); };
+  function open(t) {
+    if (!ul) {
+      ul = document.createElement('ul'); ul.className = 'combo'; ul.setAttribute('role', 'listbox'); ul.id = 'comboList'; document.body.append(ul);
+      ul.addEventListener('mousedown', e => { e.preventDefault(); const li = e.target.closest('li[data-i]'); if (li) pick(items[+li.dataset.i]); });
+      addEventListener('scroll', place, true); addEventListener('resize', place);
+    }
+    input = t; t.setAttribute('aria-controls', 'comboList'); t.setAttribute('aria-expanded', 'true');
+    items = matchCountries(t.value, 8); active = t.value ? 0 : -1; ul.hidden = false; draw(); place();
+  }
+  function close() { if (ul) ul.hidden = true; input?.setAttribute('aria-expanded', 'false'); input = null; }
+  function key(e) {
+    if (!ul || ul.hidden || input !== e.target) { if (e.key === 'ArrowDown') open(e.target); return; }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); active = (active + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length; draw(); }
+    else if (e.key === 'Enter' && active >= 0) { e.preventDefault(); pick(items[active]); }
+    else if (e.key === 'Tab' && active >= 0 && input.value) { input.value = items[active]; close(); }
+    else if (e.key === 'Escape') close();
+  }
+  return { open, close, key };
+})();
+
+
 /* ---------- uploading ---------- */
 async function uploadFiles(files, type) {
   const p = X.people[pi], before = new Set(X.documents.map(q => q.id));
@@ -401,7 +444,11 @@ function render() {
   const html = X ? (VIEWS[v] || vIntake)() + stepNav(VIEWS[v] ? v : 'intake') : v === 'profile' ? vProfile() : v === 'security' ? vSecurity() : v === 'team' ? vTeam() : vHome();
   const a = document.activeElement, focusId = a?.id;
   let sel = null; try { sel = a && typeof a.selectionStart === 'number' ? [a.selectionStart, a.selectionEnd, a.selectionDirection] : null; } catch { sel = null; }
+  const sy = scrollY;
+  rendering = true; renderOnLeave = null;
   $('#main').innerHTML = `<div class="view">${html}</div>`;
+  rendering = false;
+  if (scrollY !== sy) scrollTo(0, sy);
   if (focusId && focusId !== 'q') {
     const el = document.getElementById(focusId);
     if (el && el !== a) { el.focus({ preventScroll: true }); if (sel) try { el.setSelectionRange(...sel); } catch { /* date and select fields have no cursor */ } }
@@ -442,19 +489,41 @@ main.addEventListener('input', e => {
   if (t.id === 'q') { filt.q = t.value; const pos = t.selectionStart; render(); const q = $('#q'); q.focus(); q.setSelectionRange(pos, pos); return; }
   if (!X) return;
   const d = t.dataset;
+  if (d.combo) return combo.open(t);
+  const key = d.p ?? d.a;
+  if (key && KIND[key]?.filter) {
+    const clean = cleanInput(key, t.value);
+    if (clean !== t.value) { const pos = Math.max(0, (t.selectionStart ?? clean.length) - (t.value.length - clean.length)); t.value = clean; try { t.setSelectionRange(pos, pos); } catch { /* */ } }
+  }
   if (d.p !== undefined) { const p = X.people[pi]; p.c[d.p] = { v: t.value, src: 'typed', ok: true }; changed(); }
   else if (d.a !== undefined) { X.app[d.a] = { v: t.value, src: 'typed', ok: true }; changed(); }
   else if (d.t !== undefined && t.tagName === 'INPUT') { const r = X.people[pi].travel[d.t]; r[d.k] = t.value; r.ok = true; changed(); }
   else if (['fee', 'sched', 'disb'].includes(t.id)) { X[t.id] = t.value; changed(); }
 });
+main.addEventListener('focusin', e => { lastFocus = e.target; if (e.target.dataset?.combo) combo.open(e.target); });
+main.addEventListener('keydown', e => { if (e.target.dataset?.combo) combo.key(e); });
+main.addEventListener('focusout', e => { if (e.target.dataset?.combo) setTimeout(() => { if (document.activeElement !== e.target) combo.close(); }, 0); });
+// Date boxes briefly lose focus while you type the year, so wait and check focus really moved on.
+main.addEventListener('focusout', e => {
+  if (rendering || !renderOnLeave) return;
+  const t = renderOnLeave;
+  setTimeout(() => { if (renderOnLeave === t && document.activeElement !== t) { renderOnLeave = null; lastFocus = document.activeElement; render(); } }, 120);
+});
 main.addEventListener('change', guard(async e => {
   const t = e.target, d = t.dataset;
   if (d.rep) { const rep = { ...ME.rep, [d.rep]: t.value.trim() }; ME = await api('PUT', '/me/profile', rep); setSaving('Saved'); return; } // saved quietly; no re-render so a drawn signature isn't lost
   if (!X) return;
-  if (d.p !== undefined) { const p = X.people[pi]; const v = t.value.trim(); if (v) p.c[d.p] = { v: d.p === 'sex' ? v.toUpperCase() : v, src: 'typed', ok: true }; else delete p.c[d.p]; changed(); renderSoon(); }
-  else if (d.a !== undefined) { const v = t.value.trim(); if (v) X.app[d.a] = { v, src: 'typed', ok: true }; else delete X.app[d.a]; changed(); renderSoon(); }
-  else if (d.t !== undefined) { const r = X.people[pi].travel[d.t]; r[d.k] = t.value; r.ok = true; changed(); renderSoon(); }
-  else if (d.doc) { X.docs[d.doc] = t.checked; changed(); render(); }
+  if (d.combo) {
+    const raw = t.value.trim(), m = raw ? canonicalCountry(raw) || (matchCountries(raw, 2).length === 1 ? matchCountries(raw, 2)[0] : '') : '';
+    combo.close();
+    if (raw && !m) { toast(`“${raw}” isn’t in the country list. Start typing and pick from the list.`, true); const old = d.t !== undefined ? X.people[pi].travel[d.t].country : (d.p !== undefined ? X.people[pi].c[d.p]?.v : X.app[d.a]?.v); t.value = old || ''; return; }
+    t.value = m;
+  }
+  if ((d.p ?? d.a) === 'uci') t.value = formatUci(t.value.trim());
+  if (d.p !== undefined) { const p = X.people[pi]; const v = t.value.trim(); if (v) p.c[d.p] = { v: d.p === 'sex' ? v.toUpperCase() : v, src: 'typed', ok: true }; else delete p.c[d.p]; changed(); renderAfter(t); }
+  else if (d.a !== undefined) { const v = t.value.trim(); if (v) X.app[d.a] = { v, src: 'typed', ok: true }; else delete X.app[d.a]; changed(); renderAfter(t); }
+  else if (d.t !== undefined) { const r = X.people[pi].travel[d.t]; r[d.k] = t.value; r.ok = true; changed(); renderAfter(t); }
+  else if (d.doc) { X.docs[d.doc] = t.checked; changed(); const t2 = CT[X.type]; const el = $('#docCount'); if (el) el.textContent = `${t2.docs.filter(q => X.docs[q]).length} of ${t2.docs.length} collected`; }
   else if (d.dt) { X = await api('PATCH', `/files/${X.id}/docs/${d.dt}`, { docType: t.value }); render(); }
   else if (t.id === 'rel') { X.people[pi].rel = t.value; changed(); render(); }
   else if (['fee', 'sched', 'disb'].includes(t.id)) { X[t.id] = t.value.trim(); changed(); render(); }

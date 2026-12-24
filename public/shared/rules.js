@@ -2,10 +2,12 @@
 // Pure functions used by both the browser and the server, so the server can
 // enforce the same checks (signing readiness, export gate) the UI shows.
 
+import { canonicalCountry } from './countries.js';
+
 /* ---------- person fields ---------- */
 export const PF = [
   ['family', 'Family name (as on passport)', 'Identity'], ['given', 'Given name(s)', 'Identity'], ['dob', 'Date of birth', 'Identity', 'date'],
-  ['sex', 'Sex (F / M / X)', 'Identity'], ['birthCity', 'City of birth', 'Identity'], ['birthCountry', 'Country of birth', 'Identity'], ['citizenship', 'Country of citizenship', 'Identity'],
+  ['sex', 'Sex', 'Identity'], ['birthCity', 'City of birth', 'Identity'], ['birthCountry', 'Country of birth', 'Identity'], ['citizenship', 'Country of citizenship', 'Identity'],
   ['passportNo', 'Passport number', 'Passport'], ['passportCountry', 'Passport issuing country', 'Passport'], ['passportIssue', 'Passport issue date', 'Passport', 'date'], ['passportExpiry', 'Passport expiry date', 'Passport', 'date'],
   ['marital', 'Marital status', 'Personal'], ['occupation', 'Current occupation', 'Personal'],
   ['email', 'Email', 'Contact', 'email'], ['phone', 'Phone', 'Contact', 'tel'], ['address', 'Mailing address', 'Contact'], ['residence', 'Country of residence', 'Contact'],
@@ -25,7 +27,7 @@ const CIT = ['family', 'given', 'dob', 'birthCountry', 'address', 'email', 'phon
 /* ---------- application fields ---------- */
 export const A = {
   purpose: ['Purpose of visit'], from: ['Intended start date', 'date'], to: ['Intended end date', 'date'], funds: ['Funds available (CAD)', 'number'], uci: ['UCI number (if any)'],
-  school: ['School and program'], loa: ['Letter of acceptance number'], pal: ['Provincial attestation letter (PAL) number'], employer: ['Employer in Canada'], job: ['Job title / NOC code'],
+  school: ['School and program'], dli: ['DLI number of the school'], loa: ['Letter of acceptance number'], pal: ['Provincial attestation letter (PAL) number'], employer: ['Employer in Canada'], job: ['Job title / NOC code'],
   lmia: ['LMIA or offer-of-employment number'], status: ['Current status in Canada'], statusExp: ['Current status expiry', 'date'], grad: ['Program completion date', 'date'], aor: ['PR application acknowledgment date', 'date'],
   eeNo: ['Express Entry profile number'], crs: ['CRS score', 'number'], ita: ['Invitation to apply date', 'date'], lang: ['Language test and scores'], eca: ['Credential assessment (ECA) reference'],
   prov: ['Province or territory'], nom: ['Provincial nomination number'], csq: ['CSQ number'], endorse: ['Designated organization / endorsement'],
@@ -34,6 +36,59 @@ export const A = {
   g5: ['Sponsoring group (Group of Five, community sponsor or SAH)'], prCard: ['PR card number'], prExp: ['PR card expiry', 'date'], days: ['Days physically present in Canada, last 5 years', 'number'],
 };
 export const OPTIONAL_APP = ['uci', 'marriage'];
+
+/* ---------- what each field accepts ---------- */
+// IRCC forms offer Female, Male and Another gender (X).
+export const SEX = [['F', 'Female'], ['M', 'Male'], ['X', 'Another gender (X)']];
+// The marital status options on IRCC forms.
+export const MARITAL = ['Annulled marriage', 'Common-law', 'Divorced', 'Legally separated', 'Married', 'Single', 'Widowed', 'Unknown'];
+export const PROVINCES = ['Alberta', 'British Columbia', 'Manitoba', 'New Brunswick', 'Newfoundland and Labrador', 'Northwest Territories', 'Nova Scotia', 'Nunavut', 'Ontario', 'Prince Edward Island', 'Québec', 'Saskatchewan', 'Yukon'];
+const COUNTRY_FIELDS = ['birthCountry', 'citizenship', 'passportCountry', 'residence'];
+/** How a field is entered: a fixed list (select), a country list, or typed with a character filter. */
+export const KIND = {
+  sex: { select: SEX }, marital: { select: MARITAL.map(m => [m, m]) }, prov: { select: PROVINCES.map(m => [m, m]) },
+  ...Object.fromEntries(COUNTRY_FIELDS.map(k => [k, { country: 1 }])),
+  phone: { filter: 'phone', mode: 'tel', max: 22, ph: '+90 532 123 4567' },
+  passportNo: { filter: 'alnum', upper: 1, max: 12 },
+  uci: { filter: 'uci', mode: 'numeric', max: 12, ph: '0000-0000 or 00-0000-0000' },
+  dli: { filter: 'alnum', upper: 1, max: 12, ph: 'O123456789012' },
+  loa: { filter: 'ref', upper: 1, max: 40 }, pal: { filter: 'ref', upper: 1, max: 40 }, lmia: { filter: 'ref', upper: 1, max: 20 },
+  eeNo: { filter: 'alnum', upper: 1, max: 15 }, nom: { filter: 'ref', upper: 1, max: 30 }, csq: { filter: 'ref', upper: 1, max: 30 }, prCard: { filter: 'alnum', upper: 1, max: 15 },
+  funds: { min: 0 }, income: { min: 0 }, crs: { min: 0, maxv: 1200 }, days: { min: 0, maxv: 1827 },
+};
+/** Strip characters a field can't contain (letters from a phone number, etc.). */
+export function cleanInput(k, v) {
+  const f = KIND[k]?.filter;
+  let out = v;
+  if (f === 'phone') out = v.replace(/[^\d+\-() ]/g, '').replace(/ {2,}/g, ' ');
+  else if (f === 'uci') { // digits and dashes, at most 10 digits
+    let n = 0; out = [...v].filter(ch => (/\d/.test(ch) ? ++n <= 10 : ch === '-')).join('');
+  }
+  else if (f === 'alnum') out = v.replace(/[^A-Za-z0-9]/g, '');
+  else if (f === 'ref') out = v.replace(/[^A-Za-z0-9\-\/ ]/g, '');
+  if (KIND[k]?.upper) out = out.toUpperCase();
+  return out;
+}
+/** UCI numbers are 8 or 10 digits: 0000-0000 or 00-0000-0000. */
+export function formatUci(v) {
+  const d = v.replace(/\D/g, '');
+  return d.length === 8 ? `${d.slice(0, 4)}-${d.slice(4)}` : d.length === 10 ? `${d.slice(0, 2)}-${d.slice(2, 6)}-${d.slice(6)}` : v;
+}
+/** What's wrong with a value, in plain words, or '' if it's fine. */
+export function fieldProblem(k, v) {
+  if (!v) return '';
+  const K = KIND[k] || {};
+  if (k === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)) return 'Doesn’t look like an email address (name@example.com).';
+  if (K.country && !canonicalCountry(v)) return 'Pick a country from the list.';
+  if (K.select && !K.select.some(o => o[0] === v)) return 'Pick one of the options.';
+  if (k === 'phone') { const n = v.replace(/\D/g, '').length; if (n < 7 || n > 15) return 'A phone number has 7 to 15 digits, with the country code.'; }
+  if (k === 'uci') { const n = v.replace(/\D/g, '').length; if (n !== 8 && n !== 10) return 'A UCI is 8 or 10 digits.'; }
+  if (k === 'dli' && !/^O\d{11}$/.test(v)) return 'DLI numbers are the letter O followed by 11 digits.';
+  if (k === 'passportNo' && v.length < 5) return 'Too short for a passport number.';
+  if ('min' in K && (isNaN(+v) || +v < K.min)) return 'Must be a number, 0 or more.';
+  if ('maxv' in K && +v > K.maxv) return `Can’t be more than ${K.maxv.toLocaleString('en-CA')}.`;
+  return '';
+}
 
 /* ---------- catalogue ---------- */
 const f = (code, t, who, req, ch = 'pdf', w) => ({ code, t, who, req, ch, w });
@@ -46,7 +101,7 @@ export const C = [
   { id: 'super', cat: 'visit', n: 'Super visa', d: 'Parents and grandparents, stays up to 5 years at a time', w: 'out', app: ['from', 'income', 'insurance', 'uci'], forms: [f('IMM 5257', 'Application for Temporary Resident Visa', 'pa', CORE), f('IMM 5645', 'Family Information', 'adults', BIO)], docs: ['Letter of invitation from child or grandchild', 'Host’s proof of income (notice of assessment)', 'Canadian medical insurance (1 year)', 'Proof of relationship', 'Immigration medical exam'] },
   { id: 'vr', cat: 'visit', n: 'Extend stay as a visitor', d: 'Visitor record for people already in Canada', w: 'in', deps: 1, app: ['status', 'statusExp', 'purpose', 'to', 'funds', 'uci'], forms: [f('IMM 5708', 'Application to Change Conditions, Extend my Stay or Remain in Canada as a Visitor', 'pa', CORE)], docs: ['Passport', 'Current visa or entry stamp', 'Proof of funds', 'Reason for extension'] },
   { id: 'eta', cat: 'visit', n: 'Electronic Travel Authorization (eTA)', d: 'Visa-exempt travellers flying to Canada', w: 'out', app: ['uci'], forms: [f('eTA', 'Online eTA application', 'pa', ID.concat(['email', 'occupation']), 'online')], docs: ['Passport', 'Payment card'] },
-  { id: 'sp', cat: 'study', n: 'Study permit', d: 'College or university studies longer than 6 months', w: 'both', deps: 1, app: ['school', 'loa', 'pal', 'from', 'funds', 'uci', 'status', 'statusExp'], forms: [f('IMM 1294', 'Application for Study Permit Made Outside of Canada', 'pa', CORE, 'pdf', 'out'), f('IMM 5709', 'Application to Change Conditions, Extend my Stay or Remain in Canada as a Student', 'pa', CORE, 'pdf', 'in'), f('IMM 5645', 'Family Information', 'adults', BIO, 'pdf', 'out')], docs: ['Letter of acceptance', 'Provincial attestation letter', 'Proof of funds', 'Study plan', 'Passport', 'Photo'] },
+  { id: 'sp', cat: 'study', n: 'Study permit', d: 'College or university studies longer than 6 months', w: 'both', deps: 1, app: ['school', 'dli', 'loa', 'pal', 'from', 'funds', 'uci', 'status', 'statusExp'], forms: [f('IMM 1294', 'Application for Study Permit Made Outside of Canada', 'pa', CORE, 'pdf', 'out'), f('IMM 5709', 'Application to Change Conditions, Extend my Stay or Remain in Canada as a Student', 'pa', CORE, 'pdf', 'in'), f('IMM 5645', 'Family Information', 'adults', BIO, 'pdf', 'out')], docs: ['Letter of acceptance', 'Provincial attestation letter', 'Proof of funds', 'Study plan', 'Passport', 'Photo'] },
   { id: 'wp', cat: 'work', n: 'Employer-specific work permit', d: 'Job offer with LMIA or LMIA-exempt offer', w: 'both', deps: 1, app: ['employer', 'job', 'lmia', 'from', 'uci', 'status', 'statusExp'], forms: [f('IMM 1295', 'Application for Work Permit Made Outside of Canada', 'pa', CORE, 'pdf', 'out'), f('IMM 5710', 'Application to Change Conditions, Extend my Stay or Remain in Canada as a Worker', 'pa', CORE, 'pdf', 'in'), f('IMM 5645', 'Family Information', 'adults', BIO, 'pdf', 'out')], docs: ['Job offer letter', 'LMIA or offer of employment number', 'Proof of qualifications', 'Resume', 'Passport'] },
   { id: 'pgwp', cat: 'work', n: 'Post-graduation work permit', d: 'Open work permit after graduating in Canada', w: 'in', app: ['school', 'grad', 'status', 'statusExp', 'uci'], forms: [f('IMM 5710', 'Application to Change Conditions, Extend my Stay or Remain in Canada as a Worker', 'pa', CORE)], docs: ['Program completion letter', 'Final transcript', 'Current study permit', 'Passport'] },
   { id: 'sowp', cat: 'work', n: 'Spousal open work permit', d: 'Spouse or partner of a student or worker', w: 'both', app: ['status', 'statusExp', 'relStart', 'marriage', 'uci'], forms: [f('IMM 1295', 'Application for Work Permit Made Outside of Canada', 'pa', CORE, 'pdf', 'out'), f('IMM 5710', 'Application to Change Conditions, Extend my Stay or Remain in Canada as a Worker', 'pa', CORE, 'pdf', 'in'), f('IMM 5645', 'Family Information', 'adults', BIO, 'pdf', 'out')], docs: ['Marriage certificate or proof of common-law', 'Spouse’s study or work permit', 'Spouse’s job letter or enrolment proof'] },
@@ -136,13 +191,13 @@ export function issues(x, rep, nowMs = Date.now()) {
     if (p.role !== 'dep' && age(p, nowMs) != null && age(p, nowMs) < 18) out.push(['wrn', `${n} is under 18 — a parent or guardian signs.`]);
     if (p.role === 'sp' && age(p, nowMs) != null && age(p, nowMs) < 18) out.push(['err', `${n}: sponsors must be at least 18.`]);
     for (const k of ['family', 'given']) if (pv(p, k) && /[^A-Za-zÀ-ÿ' \-]/.test(pv(p, k))) out.push(['wrn', `${n}: ${PL[k].toLowerCase()} has unusual characters.`]);
-    const em = pv(p, 'email');
-    if (em && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) out.push(['err', `${n}: email address looks invalid.`]);
+    for (const k of PERSON_KEYS) { const pr = fieldProblem(k, pv(p, k)); if (pr) out.push(['err', `${n}: ${PL[k].toLowerCase()} — ${pr}`]); }
     (p.travel || []).forEach((r, i) => {
       if (r.date && D(r.date) > now) out.push(['err', `${n}: travel row ${i + 1} is in the future.`]);
       if (r.dir === 'unknown') out.push(['wrn', `${n}: travel row ${i + 1} needs entry or exit.`]);
     });
   }
+  for (const k of appKeysFor(x)) { const pr = fieldProblem(k, av(x, k)); if (pr) out.push(['err', `${A[k][0]} — ${pr}`]); }
   if (D(av(x, 'from')) && D(av(x, 'to')) && D(av(x, 'to')) < D(av(x, 'from'))) out.push(['err', 'Intended end date is before the start date.']);
   const se = D(av(x, 'statusExp'));
   if (t.app.includes('statusExp') && x.where === 'in' && se) {

@@ -5,7 +5,8 @@ import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { z } from 'zod';
 import { config } from '../config.js';
 import { parseTD3 } from './mrz.js';
-import { A, PL } from '../../public/shared/rules.js';
+import { A, PL, KIND, MARITAL, cleanInput, formatUci } from '../../public/shared/rules.js';
+import { canonicalCountry } from '../../public/shared/countries.js';
 
 let client;
 const getClient = () => client ||= new Anthropic({ apiKey: config.ai.apiKey, maxRetries: 2, timeout: 120_000 });
@@ -35,7 +36,8 @@ const ISSUE_TEXT = { blurry: 'blurry', glare: 'has glare or reflections', too_da
 const SYSTEM = `You extract data from photos and scans of identity and immigration documents for a licensed Canadian immigration representative preparing an IRCC application. The representative verifies every value against the original document before use.
 Rules:
 - Extract only what is clearly legible. Never guess or infer. Use an empty string for anything absent or unclear, and add a short note to "unclear".
-- Dates as YYYY-MM-DD. Names in capitals exactly as printed. Country names in English.
+- Dates as YYYY-MM-DD. Names in capitals exactly as printed. Country names in English (e.g. "Türkiye", "United Kingdom").
+- marital is one of: ${MARITAL.join(', ')} — or empty.
 - sex is "F", "M" or "X" exactly as printed, or empty.
 - If a machine-readable zone (two lines of 44 characters at the bottom of a passport page) is visible, copy both lines character for character into "mrz", using "<" for filler. Otherwise leave them empty.
 - "stamps" lists each legible entry/exit stamp or visa sticker; empty list if none.
@@ -93,12 +95,15 @@ export function postProcess(out, appKeys, docType = '') {
     if (!s || !PL[k]) continue;
     if (['dob', 'passportIssue', 'passportExpiry'].includes(k) && !isDate(s)) continue;
     if (k === 'sex' && !['F', 'M', 'X'].includes(s)) continue;
+    if (KIND[k]?.country) { const c = canonicalCountry(s); if (c) fields[k] = c; else unclear.push(`${PL[k]}: “${s}” isn’t in the country list — pick it by hand.`); continue; }
+    if (k === 'marital') { const m = MARITAL.find(o => o.toLowerCase() === s.toLowerCase()); if (m) fields[k] = m; continue; }
+    if (KIND[k]?.filter) { fields[k] = cleanInput(k, s); continue; }
     fields[k] = s;
   }
   const app = {};
   for (const { key, value } of out.app || []) {
     const s = String(value || '').trim();
-    if (appKeys.includes(key) && s && (A[key][1] !== 'date' || isDate(s))) app[key] = s;
+    if (appKeys.includes(key) && s && (A[key][1] !== 'date' || isDate(s))) app[key] = key === 'uci' ? formatUci(cleanInput(key, s)) : KIND[key]?.filter ? cleanInput(key, s) : s;
   }
   const stamps = (out.stamps || []).filter(s => s.date || s.country).map(s => ({ date: isDate(s.date) ? s.date : '', country: s.country || '', dir: s.dir, port: s.port || '' }));
   const unclear = [...(out.unclear || [])];
