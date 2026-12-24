@@ -216,8 +216,9 @@ function vHome() {
   const repWarn = repMissing(ME.rep).length || !ME.hasSignature;
   return `${repWarn ? `<div class="panel notice"><b>Finish your setup:</b> ${repMissing(ME.rep).length ? 'complete your practitioner profile' : ''}${repMissing(ME.rep).length && !ME.hasSignature ? ' and ' : ''}${!ME.hasSignature ? 'save your signature' : ''} before sending documents. <a href="#profile">Open profile</a></div>` : ''}
 ${ME.features.demo ? '<div class="panel notice"><b>Demo server.</b> For trying Landed only: don’t enter real client information. Data may be wiped at any time.</div>' : ''}${installTip()}${!ME.features.email ? '<div class="panel notice"><b>Email is not set up on this server yet.</b> Signing links are shown on screen instead of emailed. See docs/SETUP.md → Email.</div>' : ''}
+${!files.length ? `<div class="panel welcome"><h2>Start here</h2><p>Open the sample file to walk through a complete application: a spousal sponsorship with two fictional people. You’ll see intake, forms, the service agreement, client signing and the final package. Nothing is sent to anyone.</p><button class="pri" data-sample="1">Open the sample file →</button></div>` : ''}
 ${files.length ? `<div class="panel"><div class="row sp"><h2>Client files</h2><span class="mute">${files.length} file${files.length > 1 ? 's' : ''}</span></div><table class="stack files"><thead><tr><th>Client</th><th>Application</th><th>Status</th><th></th></tr></thead><tbody>${files.map(x => `<tr><td><b>${esc(x.client || 'New client')}</b>${x.sponsor != null ? `<br><span class="mute">Sponsor: ${esc(x.sponsor || '—')}</span>` : ''}</td><td>${esc(CT[x.type].n)} · ${whereTxt(x.where)}</td><td>${esc(x.status)}</td><td><button data-open="${x.id}">Open</button> <button data-del="${x.id}" aria-label="Delete file">Delete</button></td></tr>`).join('')}</tbody></table></div>` : ''}
-<div class="panel"><div class="row sp"><h2>Start a new application</h2><button id="sample">Open a sample file</button></div>
+<div class="panel"><div class="row sp"><h2>Start a new application</h2>${files.length ? '<button id="sample">Open a sample file</button>' : ''}</div>
 <input id="q" type="search" placeholder="Search: spousal, PGWP, IMM 5710…" value="${esc(filt.q)}" aria-label="Search applications" style="margin:8px 0 12px">
 <div class="chips" role="group" aria-label="Category">${[['all', 'All']].concat(Object.entries(CATS)).map(([k, l]) => `<button class="chip ${filt.cat === k ? 'on' : ''}" data-cat="${k}">${l}</button>`).join('')}</div>
 <div class="chips" role="group" aria-label="Where" style="margin-top:8px">${[['all', 'Inside or outside'], ['in', 'Inside Canada (inland)'], ['out', 'Outside Canada (outland)']].map(([k, l]) => `<button class="chip ${filt.where === k ? 'on' : ''}" data-where="${k}">${l}</button>`).join('')}</div></div>
@@ -301,13 +302,19 @@ function vReview() {
 }
 
 /* ---------- profile, security, team ---------- */
+const REP_LABEL = { name: 'Full name', lic: 'Licence / membership number', firm: 'Firm or business name', addr: 'Business address', phone: 'Phone', email: 'Email' };
 function vProfile() {
-  const r = ME.rep;
-  return `<div class="panel"><h2>Your practitioner profile</h2><p class="mute">Filled once, reused on every Use of a Representative form and service agreement.</p>
-<div class="grid"><label>Licence class<select data-rep="role">${ROLES.map(o => `<option ${r.role === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label>${[['name', 'Full name'], ['lic', 'Licence / membership number'], ['firm', 'Firm or business name'], ['addr', 'Business address'], ['phone', 'Phone'], ['email', 'Email']].map(([k, l]) => `<label>${l}<input data-rep="${k}" value="${esc(r[k])}" ${k === 'email' ? 'type="email"' : ''}></label>`).join('')}</div>
-<p class="mute" style="margin-top:10px">${repMissing(r).length ? 'Still needed: ' + repMissing(r).map(k => ({ name: 'full name', lic: 'licence number', firm: 'firm name', addr: 'business address', phone: 'phone', email: 'email' }[k])).join(', ') + '.' : '<span class="tag ok">Profile complete</span>'}</p>
-<h3 style="margin-top:18px">Your signature</h3>${ME.signature ? `<p class="mute">Saved signature:</p><img src="${esc(ME.signature)}" alt="Your saved signature" style="height:60px;background:#fff;border-radius:6px;padding:4px">` : ''}<p class="mute">${ME.signature ? 'Draw a new one to replace it:' : 'Draw your signature:'}</p><canvas class="pad" id="pad-rep" aria-label="Signature pad"></canvas><div class="row" style="margin-top:8px"><button data-clear="rep">Clear</button><button class="pri" id="saveRep">Save signature</button></div>
-${!repMissing(r).length && ME.signature ? '<div class="row" style="margin-top:18px;justify-content:flex-end"><a class="btn pri" href="#home">Continue to your files →</a></div>' : ''}</div>`;
+  const r = ME.rep, setup = repMissing(r).length > 0 || !ME.signature;
+  const tried = flash.profileTried, miss = new Set(repMissing(r));
+  const editSig = !ME.signature || flash.sigEdit;
+  const steps = [['Your details', !miss.size], ['Your signature', !!ME.signature], ['Your first file', false]];
+  return `${setup ? `<ol class="setup">${steps.map(([l, ok], i) => `<li class="${ok ? 'ok' : ''}"><b>${ok ? '✓' : i + 1}</b>${l}</li>`).join('')}</ol>` : ''}
+<div class="panel"><h2>${setup ? 'Set up your practitioner profile' : 'Your practitioner profile'}</h2><p class="mute">Filled in once and reused on every Use of a Representative form (IMM 5476) and service agreement.</p>
+<div class="grid"><label>Licence class<select data-rep="role">${ROLES.map(o => `<option ${r.role === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label>${Object.entries(REP_LABEL).map(([k, l]) => `<label class="${tried && miss.has(k) ? 'need' : ''}">${l}<input data-rep="${k}" value="${esc(r[k])}" ${k === 'email' ? 'type="email" autocomplete="email"' : k === 'phone' ? 'type="tel" autocomplete="tel"' : ''}>${tried && miss.has(k) ? '<span class="hint">Required</span>' : ''}</label>`).join('')}</div></div>
+<div class="panel"><h2>Your signature</h2><p class="mute">Goes on documents you sign as the representative. Changing it later sends you a security email.</p>
+${ME.signature && !flash.sigEdit ? `<div class="sigrow"><img src="${esc(ME.signature)}" alt="Your saved signature" class="sigimg"><button id="chgSig">Change signature</button></div>`
+    : `<p class="mute">Draw with your mouse, trackpad or finger:</p><canvas class="pad ${tried && !ME.signature ? 'need' : ''}" id="pad-rep" aria-label="Signature pad"></canvas><div class="row" style="margin-top:8px"><button data-clear="rep">Clear</button>${flash.sigEdit ? '<button id="keepSig">Keep my old signature</button>' : ''}</div>${tried && !ME.signature ? '<p class="formerr">Draw your signature to finish.</p>' : ''}`}</div>
+<div class="actions"><span class="mute">${setup ? 'Next: open a sample file and see a whole application.' : ''}</span><button class="pri" id="saveProfile">${setup ? 'Save and continue →' : editSig ? 'Save changes' : 'Done'}</button></div>`;
 }
 function vSecurity() {
   return `<div class="cols"><div class="panel"><h2>Change password</h2><form id="fPw"><label>Current password<input id="pwCur" type="password" autocomplete="current-password" required></label><label style="margin-top:10px">New password (12+ characters)<input id="pwNew" type="password" autocomplete="new-password" required></label><button class="pri" style="margin-top:14px">Change password</button></form></div>
@@ -336,6 +343,12 @@ ${TEAM.invites.length ? `<p class="mute">Pending invitations: ${TEAM.invites.map
 <div class="panel"><h2>Invite someone</h2><p class="mute">Members can open and work on every file in the firm.</p><form id="fInviteTeam"><label>Email<input id="invEmail" type="email" required></label><button class="pri" style="margin-top:12px">Send invitation</button></form>${flash.invite ? `<div class="dev">Email isn’t set up, so share this invitation link yourself:<br>${esc(flash.invite)}</div>` : ''}</div></div>`;
 }
 
+/* ---------- step navigation inside a file ---------- */
+function stepNav(v) {
+  const i = STEPS.findIndex(st => st[0] === v), prev = STEPS[i - 1], next = STEPS[i + 1];
+  return `<div class="actions">${prev ? `<a class="btn" href="#/files/${X.id}/${prev[0]}">← ${prev[1]}</a>` : '<a class="btn" href="#home">← All files</a>'}${next ? `<a class="btn pri" href="#/files/${X.id}/${next[0]}">Next: ${next[1]} →</a>` : ''}</div>`;
+}
+
 /* ---------- render ---------- */
 const VIEWS = { intake: vIntake, forms: vForms, agreement: vAgreement, sign: vSign, review: vReview };
 let lastView = '';
@@ -345,7 +358,7 @@ function render() {
   if (h !== lastView) { lastView = h; scrollTo(0, 0); }
   const v = X ? currentStep() : h === '#profile' ? 'profile' : h === '#security' ? 'security' : h === '#team' ? 'team' : 'home';
   band(v);
-  const html = X ? (VIEWS[v] || vIntake)() : v === 'profile' ? vProfile() : v === 'security' ? vSecurity() : v === 'team' ? vTeam() : vHome();
+  const html = X ? (VIEWS[v] || vIntake)() + stepNav(VIEWS[v] ? v : 'intake') : v === 'profile' ? vProfile() : v === 'security' ? vSecurity() : v === 'team' ? vTeam() : vHome();
   const focusId = document.activeElement?.id;
   $('#main').innerHTML = `<div class="view">${html}</div>`;
   if (focusId && focusId !== 'q') document.getElementById(focusId)?.focus?.();
@@ -382,7 +395,7 @@ main.addEventListener('input', e => {
 });
 main.addEventListener('change', guard(async e => {
   const t = e.target, d = t.dataset;
-  if (d.rep) { const rep = { ...ME.rep, [d.rep]: t.value.trim() }; ME = await api('PUT', '/me/profile', rep); toast('Profile saved.'); return render(); }
+  if (d.rep) { const rep = { ...ME.rep, [d.rep]: t.value.trim() }; ME = await api('PUT', '/me/profile', rep); setSaving('Saved'); return; } // saved quietly; no re-render so a drawn signature isn't lost
   if (!X) return;
   if (d.p !== undefined) { const p = X.people[pi]; const v = t.value.trim(); if (v) p.c[d.p] = { v: d.p === 'sex' ? v.toUpperCase() : v, src: 'typed', ok: true }; else delete p.c[d.p]; changed(); render(); }
   else if (d.a !== undefined) { const v = t.value.trim(); if (v) X.app[d.a] = { v, src: 'typed', ok: true }; else delete X.app[d.a]; changed(); render(); }
@@ -416,7 +429,21 @@ main.addEventListener('click', guard(async e => {
   if (d.del) { if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Tap again to delete'; return; } await api('DELETE', `/files/${d.del}`); toast('File deleted.'); return route(); }
   if (b.id === 'installYes' && installPrompt) { installPrompt.prompt(); const c = await installPrompt.userChoice; installPrompt = null; if (c.outcome !== 'accepted') localStorage.setItem('landed-install-dismissed', '1'); return render(); }
   if (b.id === 'installNo') { localStorage.setItem('landed-install-dismissed', '1'); return render(); }
-  if (b.id === 'sample') { const f = await api('POST', '/files/sample'); X = f; pi = 0; return go(`#/files/${f.id}/intake`); }
+  if (b.id === 'sample' || d.sample) { const f = await api('POST', '/files/sample'); X = f; pi = 0; return go(`#/files/${f.id}/intake`); }
+  if (b.id === 'chgSig') { flash.sigEdit = true; return render(); }
+  if (b.id === 'keepSig') { flash.sigEdit = false; return render(); }
+  if (b.id === 'saveProfile') {
+    const wasSetup = repMissing(ME.rep).length > 0 || !ME.signature;
+    const rep = { ...ME.rep };
+    document.querySelectorAll('[data-rep]').forEach(i => { rep[i.dataset.rep] = i.value.trim(); });
+    ME = await api('PUT', '/me/profile', rep);
+    const c = $('#pad-rep');
+    if (c?.dataset.ink) ME = await api('PUT', '/me/signature', { dataUrl: c.toDataURL('image/png') });
+    if (repMissing(ME.rep).length || !ME.signature) { flash.profileTried = true; render(); return toast(repMissing(ME.rep).length ? 'Fill in the highlighted fields.' : 'Draw your signature to finish.', true); }
+    flash.profileTried = false; flash.sigEdit = false;
+    toast(wasSetup ? 'You’re all set.' : 'Profile saved.');
+    return go('#home');
+  }
   if (b.id === 'saveRep') { const c = $('#pad-rep'); if (!c.dataset.ink) return toast('Draw your signature first.', true); ME = await api('PUT', '/me/signature', { dataUrl: c.toDataURL('image/png') }); toast('Signature saved.'); return render(); }
   if (d.clear) return initPad($('#pad-' + d.clear));
   if (b.id === 'totpSetup') { flash.totp = await api('POST', '/me/totp/setup'); return render(); }
