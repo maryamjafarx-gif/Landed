@@ -65,7 +65,7 @@ export async function checkNewDevice(user, req) {
 }
 
 /** Many downloads of client data in a short time can mean a stolen account copying everything. */
-const BULK_ACTIONS = ['file.exported', 'doc.viewed', 'sign.pdf_viewed', 'file.audit_pdf'];
+const BULK_ACTIONS = ['file.exported', 'doc.viewed', 'sign.pdf_viewed', 'file.audit_pdf', 'form.official_filled'];
 export async function checkBulkAccess(req) {
   const n = +(await one(`SELECT count(*)::int AS n FROM audit_log WHERE user_id=$1 AND action = ANY($2) AND created_at > now() - interval '1 hour'`, [req.user.id, BULK_ACTIONS])).n;
   if (n === config.bulkAlertPerHour || (n > config.bulkAlertPerHour && n % config.bulkAlertPerHour === 0)) {

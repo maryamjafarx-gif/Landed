@@ -94,7 +94,7 @@ export function postProcess(out, appKeys, docType = '') {
     const s = String(v || '').trim();
     if (!s || !PL[k]) continue;
     if (['dob', 'passportIssue', 'passportExpiry'].includes(k) && !isDate(s)) continue;
-    if (k === 'sex' && !['F', 'M', 'X'].includes(s)) continue;
+    if (k === 'sex' && !['F', 'M', 'X', 'U'].includes(s)) continue;
     if (KIND[k]?.country) { const c = canonicalCountry(s); if (c) fields[k] = c; else unclear.push(`${PL[k]}: “${s}” isn’t in the country list — pick it by hand.`); continue; }
     if (k === 'marital') { const m = MARITAL.find(o => o.toLowerCase() === s.toLowerCase()); if (m) fields[k] = m; continue; }
     if (KIND[k]?.filter) { fields[k] = cleanInput(k, s); continue; }

@@ -38,8 +38,8 @@ export const A = {
 export const OPTIONAL_APP = ['uci', 'marriage'];
 
 /* ---------- what each field accepts ---------- */
-// IRCC forms offer Female, Male and Another gender (X).
-export const SEX = [['F', 'Female'], ['M', 'Male'], ['X', 'Another gender (X)']];
+// IRCC's list: Female, Male, Another gender (X) and Unknown (U).
+export const SEX = [['F', 'Female'], ['M', 'Male'], ['X', 'Another gender (X)'], ['U', 'Unknown (U)']];
 // The marital status options on IRCC forms.
 export const MARITAL = ['Annulled marriage', 'Common-law', 'Divorced', 'Legally separated', 'Married', 'Single', 'Widowed', 'Unknown'];
 export const PROVINCES = ['Alberta', 'British Columbia', 'Manitoba', 'New Brunswick', 'Newfoundland and Labrador', 'Northwest Territories', 'Nova Scotia', 'Nunavut', 'Ontario', 'Prince Edward Island', 'Québec', 'Saskatchewan', 'Yukon'];

@@ -143,3 +143,14 @@ It then opens full screen from its own icon. Client data is never stored on the 
 | Reading passports/documents automatically | ❌ | Claude API key (prepaid credit; a few cents per document) |
 | Real emails to clients | ❌ (links shown on screen instead) | Email service such as Postmark |
 | Using it from anywhere, by real clients | ❌ | Server in Canada + domain |
+
+## Official IRCC forms (fill the real PDF)
+
+On the **Forms** step, each IRCC PDF form has an **Official IRCC form** box.
+
+1. **Get it once.** Click **Get IMM 5257 from IRCC**. Landed downloads the current blank form from canada.ca and keeps it in your firm's form library.
+2. **If IRCC blocks the download**, Landed shows the steps: open IRCC's page for the form, download the PDF, and choose the file in Landed. Don't open and re-save it in Preview first, because that breaks IRCC's form. Landed checks it's the right form and an original IRCC file.
+3. **Download filled.** For forms Landed can fill (IMM 5257 so far), click **Download filled IMM 5257**. Landed writes the client's answers into IRCC's own form. IRCC's lock allows form filling, so nothing is bypassed.
+4. **Finish in Adobe Acrobat Reader** (free; Preview on a Mac can't open IRCC forms). Check every page against the documents, complete the parts Landed lists, then press IRCC's **Validate** button to create the barcode page.
+
+Every client file in the firm uses the library copy. Use **Check for a newer version** when IRCC updates a form, because IRCC refuses outdated versions.

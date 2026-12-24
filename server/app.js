@@ -8,6 +8,7 @@ import { q } from './db.js';
 import authRoutes from './routes/auth.js';
 import fileRoutes from './routes/files.js';
 import signRoutes from './routes/sign.js';
+import formRoutes from './routes/forms.js';
 
 const pub = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 
@@ -48,7 +49,7 @@ export function createApp() {
   });
 
   app.get('/healthz', async (req, res) => { await q('SELECT 1'); res.json({ ok: true }); });
-  app.use('/api', authRoutes, fileRoutes, signRoutes);
+  app.use('/api', authRoutes, fileRoutes, formRoutes, signRoutes);
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));
 
   app.get('/sign/:token', (req, res) => res.sendFile(path.join(pub, 'sign.html')));

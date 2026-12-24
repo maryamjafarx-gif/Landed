@@ -28,7 +28,7 @@ test('countries come from the list; aliases resolve; type-ahead filters by first
 });
 
 test('sex and marital status are fixed choices; other formats checked', () => {
-  assert.deepEqual(KIND.sex.select.map(o => o[0]), ['F', 'M', 'X']);
+  assert.deepEqual(KIND.sex.select.map(o => o[0]), ['F', 'M', 'X', 'U']);
   assert.match(fieldProblem('sex', 'Q'), /options/);
   assert.equal(fieldProblem('marital', 'Married'), '');
   assert.match(fieldProblem('email', 'asdfgh'), /email address/);

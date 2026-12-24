@@ -1,6 +1,10 @@
 FROM node:22-bookworm-slim
 ENV NODE_ENV=production
 WORKDIR /app
+# Python + pypdf fill IRCC's official (XFA) PDF forms — see server/forms/xfa.py
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-cryptography python3-pip \
+  && pip3 install --no-cache-dir --break-system-packages pypdf==6.17.0 \
+  && apt-get purge -y python3-pip && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY server ./server

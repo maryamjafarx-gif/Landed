@@ -103,3 +103,5 @@ label.need input,canvas.need{border-color:var(--acc);box-shadow:0 0 0 2px color-
 ul.combo{position:fixed;z-index:50;margin:0;padding:4px;list-style:none;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgb(0 0 0/.14);max-height:260px;overflow:auto}
 ul.combo li{padding:8px 10px;border-radius:7px;cursor:pointer}ul.combo li.on,ul.combo li:hover{background:color-mix(in srgb,var(--acc) 14%,transparent)}ul.combo li.none{cursor:default;color:var(--mute)}
 .field.bad input,.field.bad select{border-color:#c4122f}.hint.err{color:light-dark(#b0102a,#ff7a8a)}
+.official{margin:10px 0 8px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--panel) 92%,var(--acc))}
+ol.steps{margin:8px 0;padding-left:20px}ol.steps li{margin:6px 0}

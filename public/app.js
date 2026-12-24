@@ -15,6 +15,7 @@ let LIST = null;    // file summaries
 let X = null;       // current file
 let TEAM = null;
 let SEC = null;     // security alerts + IRCC watch
+let LIB = null;     // firm's library of official IRCC forms
 let pi = 0, sel = 0;
 let filt = { cat: 'all', where: 'all', q: '' };
 const flash = {};   // transient UI messages
@@ -39,7 +40,7 @@ async function api(method, path, body, { raw = false } = {}) {
   if (raw && r.ok) return r;
   const data = r.headers.get('content-type')?.includes('json') ? await r.json() : {};
   // Session expired while working: go back to sign-in (only once — never loop on /me).
-  if (r.status === 401 && ME && !path.startsWith('/auth') && path !== '/me') { ME = null; X = null; route(); throw new Error('Your session ended. Please sign in again.'); }
+  if (r.status === 401 && ME && !path.startsWith('/auth') && path !== '/me') { ME = null; X = null; LIB = null; route(); throw new Error('Your session ended. Please sign in again.'); }
   if (!r.ok) throw Object.assign(new Error(data.error || `Request failed (${r.status})`), { status: r.status });
   return data;
 }
@@ -100,8 +101,10 @@ const STEPS = [['intake', 'Intake'], ['forms', 'Forms'], ['agreement', 'Agreemen
 const currentStep = () => (location.hash.match(/^#\/files\/[^/]+\/(\w+)/) || [])[1] || 'intake';
 const go = h => { if (location.hash === h) route(); else location.hash = h; };
 
+async function loadLib() { if (!LIB) LIB = (await api('GET', '/forms/library').catch(() => ({ forms: [] }))).forms; }
 async function openFile(id, step = 'intake') {
   X = await api('GET', `/files/${id}`);
+  await loadLib();
   editSeq = savedSeq = 0;
   pi = Math.min(pi, X.people.length - 1);
   if (location.hash !== `#/files/${id}/${step}`) location.hash = `#/files/${id}/${step}`; else render();
@@ -272,10 +275,57 @@ ${t.app.length ? `<div class="panel"><h2>Application details</h2><p class="mute"
 function vForms() {
   const x = X, t = CT[x.type], iss = issues(x, x.rep), appMiss = appKeysFor(x).filter(k => !OPTIONAL_APP.includes(k) && !av(x, k));
   return `<div class="panel welcome"><h2 style="margin-top:0">These forms fill themselves</h2><p style="margin:0">You don’t upload IRCC forms here. Landed works out which forms this application needs and fills them from the <a href="#/files/${x.id}/intake">Intake</a>. Each bar shows how much of that form’s information is already filled in, and <b>Missing</b> lists what’s left. Fix anything under <b>Validation</b>, tick off the supporting documents as you collect them, then continue.</p></div>
-<div class="cols"><div>${x.people.map(p => `<div class="panel"><h2>${esc(pname(p))}</h2><p class="mute">${p.role === 'dep' ? esc(p.rel) : ROLE[p.role]}${adult(p) ? '' : ' · under 18'}</p>${formsFor(x, p).map(fm => { const m = missing(p, fm.req), pc = Math.round(100 * (fm.req.length - m.length) / fm.req.length); return `<div style="margin-top:14px"><div class="row sp"><h3>${esc(fm.code)} · ${esc(fm.t)}</h3><span class="tag ${pc === 100 ? 'ok' : 'warn'}">${pc}%</span></div><div class="meter"><i style="width:${pc}%"></i></div><p class="mute" style="margin:0">${fm.ch === 'portal' ? 'IRCC portal web form — the package includes a fill sheet; the applicant signs by typing their name in the portal.' : fm.ch === 'online' ? 'Online application — the package includes a fill sheet.' : 'Signed by the client through Landed’s email signing.'}${m.length ? ' Missing: ' + m.map(k => esc(PL[k])).join(', ') + '.' : ''}</p></div>`; }).join('')}</div>`).join('')}</div>
+<div class="cols"><div>${x.people.map(p => `<div class="panel"><h2>${esc(pname(p))}</h2><p class="mute">${p.role === 'dep' ? esc(p.rel) : ROLE[p.role]}${adult(p) ? '' : ' · under 18'}</p>${formsFor(x, p).map(fm => { const m = missing(p, fm.req), pc = Math.round(100 * (fm.req.length - m.length) / fm.req.length); return `<div style="margin-top:14px"><div class="row sp"><h3>${esc(fm.code)} · ${esc(fm.t)}</h3><span class="tag ${pc === 100 ? 'ok' : 'warn'}">${pc}%</span></div><div class="meter"><i style="width:${pc}%"></i></div>${officialHTML(p, fm)}<p class="mute" style="margin:0">${fm.ch === 'portal' ? 'IRCC portal web form — the package includes a fill sheet; the applicant signs by typing their name in the portal.' : fm.ch === 'online' ? 'Online application — the package includes a fill sheet.' : 'Signed by the client through Landed’s email signing.'}${m.length ? ' Missing: ' + m.map(k => esc(PL[k])).join(', ') + '.' : ''}</p></div>`; }).join('')}</div>`).join('')}</div>
 <div>${t.irb ? stagePanel() : ''}<div class="panel"><h2>Validation</h2>${iss.length ? `<ul class="issues">${iss.map(([c, m]) => `<li><span class="${c}">${c === 'err' ? 'Error' : 'Check'}</span> ${esc(m)}</li>`).join('')}</ul>` : '<p><span class="tag ok">No issues found</span></p>'}${appMiss.length ? `<p class="mute">Application details missing: ${appMiss.map(k => esc(A[k][0])).join(', ')}.</p>` : ''}<p class="mute">Checks catch common mistakes. They don’t replace your review.</p></div>
 <div class="panel"><h2>Supporting documents</h2>${t.docs.map(d => `<label class="check"><input type="checkbox" data-doc="${esc(d)}" ${x.docs[d] ? 'checked' : ''}><span>${esc(d)}</span></label>`).join('')}<p class="mute" id="docCount">${t.docs.filter(d => x.docs[d]).length} of ${t.docs.length} collected</p></div></div></div>`;
 }
+/* ---------- official IRCC forms ---------- */
+const offCode = code => { const m = /^(IMM|CIT)\s?(\d{4})/.exec(code || ''); const c = m && `${m[1]} ${m[2]}`; return c && LIB?.some(f => f.code === c) ? c : null; };
+const offKey = c => c.replace(' ', '-');
+function officialHTML(p, fm) {
+  const c = offCode(fm.code); if (!c) return '';
+  const f = LIB.find(q => q.code === c), k = offKey(c), help = flash.offHelp?.[c], notes = flash.offNotes?.[p.id + c];
+  let h = `<div class="official"><div class="row sp"><b>Official IRCC form</b>${f.blank ? `<span class="tag ok">In your library${f.blank.edition ? ' · edition ' + esc(f.blank.edition) : ''}</span>` : '<span class="tag warn">Not in your library yet</span>'}</div>`;
+  if (f.blank) {
+    h += `<div class="row" style="margin-top:8px">${f.fillable ? `<button class="pri" data-offfill="${k}" data-pid="${p.id}">Download filled ${esc(c)}</button>` : `<button data-offblank="${k}">Download blank ${esc(c)}</button>`}<button class="linkbtn" data-offget="${k}">Check for a newer version</button></div>`;
+    if (!f.fillable) h += '<p class="mute" style="margin:6px 0 0">Landed can’t fill this form automatically yet. Use the answers sheet in the package and type them into the form in Adobe Reader.</p>';
+  } else h += `<div class="row" style="margin-top:8px"><button class="pri" data-offget="${k}">Get ${esc(c)} from IRCC</button></div>`;
+  if (help) h += `<div class="notice" style="margin-top:10px"><b>IRCC’s website didn’t let Landed download it. You can get it yourself in a minute:</b>
+<ol class="steps"><li><a class="btn" href="${esc(f.page)}" target="_blank" rel="noopener">Open IRCC’s page for ${esc(c)} ↗</a></li>
+<li>On that page, click the link to the PDF form to download it. If your browser shows “Please wait…”, that’s normal — use the download button or <b>File → Save</b> to save the file.</li>
+<li>Don’t open and save it in Preview or another app first — that breaks IRCC’s form.</li>
+<li>Choose the file you saved: <input type="file" accept="application/pdf,.pdf" data-offup="${k}" aria-label="Upload ${esc(c)}"></li></ol>
+<p class="mute" style="margin:0">You only do this once per form. Every client file in your firm then uses it, until IRCC releases a new version.</p></div>`;
+  if (notes) h += `<div class="notice" style="margin-top:10px"><b>Next:</b> open the downloaded form in <b>Adobe Acrobat Reader</b> (free — Preview on a Mac can’t open IRCC forms). Check every page against the documents, complete the parts below, then press <b>Validate</b> at the end of the form.<ul class="issues">${notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul></div>`;
+  return h + '</div>';
+}
+async function offFetch(c) {
+  setSaving(`Getting ${c} from IRCC…`);
+  try { const f = await api('POST', `/forms/library/${offKey(c)}/fetch`); LIB = LIB.map(q => (q.code === c ? f : q)); flash.offHelp = { ...flash.offHelp, [c]: false }; toast(`${c} added to your library.`); }
+  catch (e) { if (e.status === 409) flash.offHelp = { ...flash.offHelp, [c]: true }; else toast(e.message, true); }
+  setSaving(''); render();
+}
+async function offUpload(c, file) {
+  const fd = new FormData(); fd.append('file', file);
+  setSaving(`Checking ${file.name}…`);
+  try { const f = await api('POST', `/forms/library/${offKey(c)}`, fd); LIB = LIB.map(q => (q.code === c ? f : q)); flash.offHelp = { ...flash.offHelp, [c]: false }; toast(`${c} added to your library.`); }
+  catch (e) { toast(e.message, true); }
+  setSaving(''); render();
+}
+async function offDownload(url, fallbackName, notesKey) {
+  setSaving('Preparing the form…');
+  try {
+    const r = await fetch('/api' + url, { credentials: 'same-origin' });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Couldn’t prepare the form.');
+    const name = decodeURIComponent((r.headers.get('content-disposition') || '').match(/filename="([^"]+)"/)?.[1] || fallbackName);
+    const notes = decodeURIComponent(r.headers.get('x-landed-notes') || '');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = name; document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    if (notesKey) flash.offNotes = { ...flash.offNotes, [notesKey]: notes ? notes.split('\n') : [] };
+    setSaving('Downloaded'); render();
+  } catch (e) { setSaving(''); toast(e.message, true); }
+}
+
 function stagePanel() {
   const x = X, ok = IRBOK(x.rep.role), irb = x.stage === 'irb';
   return `<div class="panel ${irb && !ok && !x.transfer ? 'notice' : ''}"><h2>Claim stage</h2>
@@ -551,6 +601,7 @@ main.addEventListener('change', guard(async e => {
   else if (['fee', 'sched', 'disb'].includes(t.id)) { X[t.id] = t.value.trim(); changed(); render(); }
   else if (t.id === 'lang') { X.lang = t.value; changed(); }
   else if (t.id === 'disc') { X.disc = t.checked; changed(); render(); }
+  else if (d.offup) { const f = t.files[0]; t.value = ''; if (f) await offUpload(d.offup.replace('-', ' '), f); }
   else if (t.id === 'up') {
     const files = [...t.files], type = $('#upType').value; t.value = '';
     const checks = await Promise.all(files.map(checkPhoto));
@@ -565,12 +616,15 @@ main.addEventListener('click', guard(async e => {
   const d = b.dataset;
   if (d.cat) { filt.cat = d.cat; return render(); }
   if (d.where) { filt.where = d.where; return render(); }
-  if (d.new) { const f = await api('POST', '/files', { type: d.new, where: d.w }); X = f; pi = 0; return go(`#/files/${f.id}/intake`); }
+  if (d.new) { const f = await api('POST', '/files', { type: d.new, where: d.w }); await loadLib(); X = f; pi = 0; return go(`#/files/${f.id}/intake`); }
   if (d.open) { pi = 0; return go(`#/files/${d.open}/intake`); }
   if (d.del) { if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Tap again to delete'; return; } await api('DELETE', `/files/${d.del}`); toast('File deleted.'); return route(); }
   if (b.id === 'installYes' && installPrompt) { installPrompt.prompt(); const c = await installPrompt.userChoice; installPrompt = null; if (c.outcome !== 'accepted') localStorage.setItem('landed-install-dismissed', '1'); return render(); }
   if (b.id === 'installNo') { localStorage.setItem('landed-install-dismissed', '1'); return render(); }
-  if (b.id === 'sample' || d.sample) { const f = await api('POST', '/files/sample'); X = f; pi = 0; return go(`#/files/${f.id}/intake`); }
+  if (b.id === 'sample' || d.sample) { const f = await api('POST', '/files/sample'); await loadLib(); X = f; pi = 0; return go(`#/files/${f.id}/intake`); }
+  if (b.dataset.offget) return offFetch(b.dataset.offget.replace('-', ' '));
+  if (b.dataset.offblank) return offDownload(`/forms/library/${b.dataset.offblank}/blank`, b.dataset.offblank + '.pdf');
+  if (b.dataset.offfill) { const c = b.dataset.offfill.replace('-', ' '); return offDownload(`/files/${X.id}/people/${b.dataset.pid}/official/${b.dataset.offfill}`, c + '.pdf', b.dataset.pid + c); }
   if (b.id === 'qcRetake') { flash.qc = null; render(); return $('#up')?.click(); }
   if (b.id === 'qcAnyway') { const q = flash.qc; return uploadFiles(q.files, q.type); }
   if (b.id === 'chgSig') { flash.sigEdit = true; return render(); }
@@ -629,7 +683,7 @@ main.addEventListener('click', guard(async e => {
 }));
 $('#band').addEventListener('click', guard(async e => {
   if (e.target.id !== 'logout') return;
-  await saveNow(); await api('POST', '/auth/logout'); ME = null; X = null; LIST = null; go('#login');
+  await saveNow(); await api('POST', '/auth/logout'); ME = null; X = null; LIST = null; LIB = null; go('#login');
 }));
 
 offlineBar();

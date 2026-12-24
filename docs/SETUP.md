@@ -147,3 +147,10 @@ apt-get install -y unattended-upgrades && dpkg-reconfigure -plow unattended-upgr
 - **Filling the official IRCC PDF forms directly.** IRCC's PDFs (IMM 5257, 1294, 5710, 5476 and others) are Adobe XFA forms with validation barcodes, and open-source PDF tools can't fill them reliably. Landed produces a fill sheet per form in the package, so you can enter or paste the values into the official form or the IRCC portal. Most applications are now submitted through the IRCC portal anyway. Filling the official PDFs directly needs a commercial XFA library (e.g. Apryse) and a field map for each form; it's the main item on the roadmap.
 - **Submitting to IRCC.** IRCC has no public submission API, so submission stays in the IRCC portal or the Representative Portal.
 - **Form numbers change.** The catalogue (`public/shared/rules.js`) should be reviewed against IRCC's current instructions every few months.
+
+
+## Official IRCC forms
+
+Filling IRCC's PDF forms uses a small Python helper (`server/forms/xfa.py`, Python 3 with `pypdf` and `cryptography`). The Docker image installs it. To run Landed outside Docker: `pip install -r server/forms/requirements.txt`.
+
+Landed tries to download blank forms from canada.ca itself. If IRCC blocks your server, set `FORMS_AUTO_FETCH=false` so consultants go straight to the upload steps.
