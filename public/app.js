@@ -319,7 +319,7 @@ ${t.app.length ? `<div class="panel"><h2>Application details</h2><p class="mute"
 /* ---------- forms ---------- */
 function vForms() {
   const x = X, t = CT[x.type], iss = issues(x, x.rep), appMiss = appKeysFor(x).filter(k => !OPTIONAL_APP.includes(k) && !av(x, k));
-  return `<div class="panel welcome"><h2 style="margin-top:0">These forms fill themselves</h2><p style="margin:0">You don’t upload IRCC forms here. Landed works out which forms this application needs and fills them from the <a href="#/files/${x.id}/intake">Intake</a>. Each bar shows how much of that form’s information is already filled in, and <b>Missing</b> lists what’s left. Fix anything under <b>Validation</b>, tick off the supporting documents as you collect them, then continue.</p></div>
+  return `<div class="panel welcome"><h2 style="margin-top:0">These forms fill themselves</h2><p style="margin:0">You don’t upload IRCC forms here. Landed works out which forms this application needs and fills them from the <a href="#/files/${x.id}/intake">Intake</a>. Each bar shows how much of that form’s information is already filled in, and <b>Missing</b> lists what’s left. Fix anything under <b>Validation</b>, tick off the supporting documents as you collect them, then continue.</p>${getAllHTML(x)}</div>
 <div class="cols"><div>${x.people.map(p => `<div class="panel"><h2>${esc(pname(p))}</h2><p class="mute">${p.role === 'dep' ? esc(p.rel) : ROLE[p.role]}${adult(p) ? '' : ' · under 18'}</p>${formsFor(x, p).map(fm => { const m = missing(p, fm.req), pc = Math.round(100 * (fm.req.length - m.length) / fm.req.length); return `<div style="margin-top:14px"><div class="row sp"><h3>${esc(fm.code)} · ${esc(fm.t)}</h3><span class="tag ${pc === 100 ? 'ok' : 'warn'}">${pc}%</span></div><div class="meter"><i style="width:${pc}%"></i></div>${officialHTML(p, fm)}<p class="mute" style="margin:0">${fm.ch === 'portal' ? 'IRCC portal web form — the package includes a fill sheet; the applicant signs by typing their name in the portal.' : fm.ch === 'online' ? 'Online application — the package includes a fill sheet.' : 'Signed by the client through Landed’s email signing.'}${m.length ? ' Missing: ' + m.map(k => esc(PL[k])).join(', ') + '.' : ''}</p></div>`; }).join('')}</div>`).join('')}</div>
 <div>${t.irb ? stagePanel() : ''}<div class="panel"><h2>Validation</h2>${iss.length ? `<ul class="issues">${iss.map(([c, m]) => `<li><span class="${c}">${c === 'err' ? 'Error' : 'Check'}</span> ${esc(m)}</li>`).join('')}</ul>` : '<p><span class="tag ok">No issues found</span></p>'}${appMiss.length ? `<p class="mute">Application details missing: ${appMiss.map(k => esc(A[k][0])).join(', ')}.</p>` : ''}<p class="mute">Checks catch common mistakes. They don’t replace your review.</p></div>
 <div class="panel"><h2>Supporting documents</h2>${t.docs.map(d => `<label class="check"><input type="checkbox" data-doc="${esc(d)}" ${x.docs[d] ? 'checked' : ''}><span>${esc(d)}</span></label>`).join('')}<p class="mute" id="docCount">${t.docs.filter(d => x.docs[d]).length} of ${t.docs.length} collected</p></div></div></div>`;
@@ -355,6 +355,20 @@ function officialHTML(p, fm) {
 <p class="mute" style="margin:0">You only do this once per form. Every client file in your firm then uses it, until IRCC releases a new version.</p></div>`;
   if (notes) h += `<div class="notice" style="margin-top:10px"><b>Next:</b> open the downloaded form in <b>Adobe Acrobat Reader</b> (free — Preview on a Mac can’t open IRCC forms). Check every page against the documents, complete the parts below, then press <b>Validate</b> at the end of the form.<ul class="issues">${notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul></div>`;
   return h + '</div>';
+}
+/** Official forms this file needs that aren't in the firm's library yet. */
+const missingOfficial = x => [...new Set(x.people.flatMap(p => formsFor(x, p).map(fm => offCode(fm.code)).filter(Boolean)))].filter(c => !LIB.find(f => f.code === c)?.blank);
+const getAllHTML = x => { const m = missingOfficial(x); return m.length > 1 ? `<div class="row" style="margin-top:12px"><button class="pri" data-offgetall="1">Get all ${m.length} official forms from IRCC</button><span class="mute">${m.map(esc).join(', ')}</span></div>` : ''; };
+async function offFetchAll() {
+  const list = missingOfficial(X); let got = 0, blocked = [];
+  for (const [i, c] of list.entries()) {
+    setSaving(`Getting ${c} from IRCC (${i + 1} of ${list.length})…`);
+    try { const f = await api('POST', `/forms/library/${offKey(c)}/fetch`); LIB = LIB.map(q => (q.code === c ? f : q)); got++; }
+    catch (e) { if (e.status === 409) { blocked.push(c); flash.offHelp = { ...flash.offHelp, [c]: true }; } else { toast(e.message, true); break; } }
+  }
+  setSaving(''); render();
+  if (blocked.length) toast(`${got} added. IRCC didn’t let Landed download ${blocked.join(', ')} — follow the steps under each form to add ${blocked.length > 1 ? 'them' : 'it'} yourself.`, !got);
+  else if (got) toast(`All ${got} forms added to your library.`);
 }
 async function offFetch(c) {
   setSaving(`Getting ${c} from IRCC…`);
@@ -680,6 +694,7 @@ main.addEventListener('click', guard(async e => {
   if (b.id === 'installNo') { localStorage.setItem('landed-install-dismissed', '1'); return render(); }
   if (b.id === 'sample' || d.sample) { const f = await api('POST', '/files/sample'); await loadLib(); X = f; pi = 0; return go(`#/files/${f.id}/intake`); }
   if (b.dataset.offget) return offFetch(b.dataset.offget.replace('-', ' '));
+  if (b.dataset.offgetall) return offFetchAll();
   if (b.dataset.offblank) return offDownload(`/forms/library/${b.dataset.offblank}/blank`, b.dataset.offblank + '.pdf');
   if (b.dataset.offfill) { const c = b.dataset.offfill.replace('-', ' '); return offDownload(`/files/${X.id}/people/${b.dataset.pid}/official/${b.dataset.offfill}`, c + '.pdf', b.dataset.pid + c); }
   if (b.id === 'qcRetake') { flash.qc = null; render(); return $('#up')?.click(); }
