@@ -36,7 +36,8 @@ function initPad(c) {
   c.width = r.width * d; c.height = r.height * d;
   const x = c.getContext('2d'); x.scale(d, d); x.lineWidth = 2.4; x.lineCap = 'round'; x.strokeStyle = '#0b1530';
   let on = false; c.dataset.ink = '';
-  const p = e => { const b = c.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+  // Map the finger to the canvas even if its on-screen size changed since setup (an iPad rotated, a window resized).
+  const p = e => { const b = c.getBoundingClientRect(); return [(e.clientX - b.left) * r.width / b.width, (e.clientY - b.top) * r.height / b.height]; };
   c.onpointerdown = e => { on = true; c.setPointerCapture(e.pointerId); x.beginPath(); x.moveTo(...p(e)); };
   c.onpointermove = e => { if (!on) return; x.lineTo(...p(e)); x.stroke(); c.dataset.ink = '1'; };
   c.onpointerup = c.onpointercancel = () => { on = false; };
