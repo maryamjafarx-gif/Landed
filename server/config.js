@@ -55,7 +55,7 @@ export const config = {
     webhookSecret: env.PADDLE_WEBHOOK_SECRET || '',
     priceMonthly: env.PADDLE_PRICE_MONTHLY || '',
     priceYearly: env.PADDLE_PRICE_YEARLY || '',
-    trialDays: +(env.TRIAL_DAYS || 14),
+    trialDays: +(env.TRIAL_DAYS || 7),
     graceDays: +(env.BILLING_GRACE_DAYS || 7),
   },
   // Document reading. Either a Claude API key (direct) or an OpenRouter key.

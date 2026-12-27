@@ -176,7 +176,7 @@ Landed tries to download blank forms from canada.ca itself. If IRCC blocks your 
 
 Landed can charge each firm a monthly or yearly subscription. Billing is **off** until you turn it on, so you can test and pilot for free.
 
-**How it works for a consultant:** they sign up and get a free trial (14 days by default, no card needed). A banner counts down the last week, and the owner gets an email 3 days before and on the last day. Pricing is per consultant: the yearly plan is shown first as the best value; adding or turning off a teammate updates the bill automatically (Paddle charges or credits the difference). When the trial or a subscription ends, their account becomes **read-only**: they can still open and export every file, but can't add or change anything until they subscribe. Nothing is ever deleted because of billing.
+**How it works for a consultant:** they sign up and get a free trial (7 days by default, no card needed). A banner counts down the days left, and the owner gets an email 3 days before and on the last day. Pricing is per consultant: the yearly plan is shown first as the best value; adding or turning off a teammate updates the bill automatically (Paddle charges or credits the difference). When the trial or a subscription ends, their account becomes **read-only**: they can still open and export every file, but can't add or change anything until they subscribe. Nothing is ever deleted because of billing.
 
 **Why Paddle:** Paddle is the "merchant of record". It sells Landed on your company's behalf, charges cards, collects and pays Canadian GST/HST/QST and other countries' sales taxes, handles invoices and refunds, and pays you out. That means you don't need to register for sales tax yourself, and it pays out to many countries.
 
