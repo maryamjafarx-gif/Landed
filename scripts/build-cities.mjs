@@ -2,7 +2,7 @@
 // Run:  npm i --no-save all-the-cities@3.1.0 && node scripts/build-cities.mjs
 // One line per country: "<country as in countries.js>\t<city>|<city>|…", biggest cities first.
 import { createRequire } from 'node:module';
-import { writeFileSync } from 'node:fs';
+import { writeFileSync, mkdirSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { canonicalCountry } from '../public/shared/countries.js';
 const require = createRequire(import.meta.url);
@@ -24,5 +24,6 @@ for (const [country, list] of [...byCountry].sort()) {
   lines.push(`${country}\t${uniq.join('|')}`);
 }
 const out = gzipSync(lines.join('\n'), { level: 9 });
+mkdirSync(new URL('../server/data/', import.meta.url), { recursive: true });
 writeFileSync(new URL('../server/data/cities.txt.gz', import.meta.url), out);
 console.log(`${byCountry.size} countries, ${lines.reduce((n, l) => n + l.split('|').length, 0)} cities, ${(out.length / 1024).toFixed(0)} KB. Not on our country list (left out): ${[...skipped].sort().join(' ')}`);
