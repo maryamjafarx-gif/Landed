@@ -7,6 +7,7 @@ import { mailConfigured } from './lib/email.js';
 import { aiConfigured, aiDescription } from './lib/ai.js';
 import { startSecurityJobs } from './lib/alerts.js';
 import { startWatchJob, watchUrls } from './lib/watch.js';
+import { startPurge } from './lib/purge.js';
 
 assertConfig();
 fs.mkdirSync(config.storageDir, { recursive: true, mode: 0o700 });
@@ -16,6 +17,7 @@ setInterval(() => pool.query('DELETE FROM sessions WHERE expires_at < now()').ca
 
 startSecurityJobs();
 startWatchJob();
+startPurge();
 
 const server = createApp().listen(config.port, () => {
   console.log(`Landed running at ${config.appUrl} (port ${config.port})`);

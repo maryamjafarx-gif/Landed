@@ -5,7 +5,8 @@
 import { config } from '../config.js';
 import { one, many, q } from '../db.js';
 import { sha256 } from './crypto.js';
-import { sendMail, layout } from './email.js';
+import { sendMail, layout, userLang } from './email.js';
+import { t, withLang } from '../../public/shared/i18n.js';
 
 export const DEFAULT_URLS = [
   'https://www.canada.ca/en/immigration-refugees-citizenship/services/application/application-forms-guides.html',
@@ -24,10 +25,16 @@ export function fingerprint(html) {
   return 'text:' + sha256(text);
 }
 
+// subject and lines are English; each email is translated for its recipient (a Landed user's language, else English).
+// Page addresses have no dictionary entry, so they pass through unchanged.
 async function notify(subject, lines) {
   if (!config.alertEmails.length) { console.log(`[watch] ${subject}\n  ${lines.join('\n  ')}`); return; }
   for (const to of config.alertEmails) {
-    await sendMail({ to, subject, text: lines.join('\n\n'), html: layout({ heading: subject, paras: lines }) }).catch(e => console.error('[watch] email failed:', e.message));
+    const mail = withLang(await userLang({ email: to }), () => {
+      const s = t(subject), ls = lines.map(l => t(l));
+      return { subject: s, text: ls.join('\n\n'), html: layout({ heading: s, paras: ls }) };
+    });
+    await sendMail({ to, ...mail }).catch(e => console.error('[watch] email failed:', e.message));
   }
 }
 

@@ -6,11 +6,12 @@ import { one, tx } from '../db.js';
 import { enc, dec, decJSON, sha256 } from '../lib/crypto.js';
 import { audit } from '../lib/audit.js';
 import * as storage from '../lib/storage.js';
-import { loadFile, snapshotHash, repFor } from '../lib/files.js';
+import { loadFile, snapshotMatches, repFor } from '../lib/files.js';
 import { signedPacketPdf } from '../lib/pdf.js';
-import { sendMail, layout, tr } from '../lib/email.js';
+import { sendMail, layout, tr, userLang } from '../lib/email.js';
 import { fail, parse } from '../lib/http.js';
-import { signingSnapshot, pname, CT } from '../../public/shared/rules.js';
+import { CT } from '../../public/shared/rules.js';
+import { t, withLang } from '../../public/shared/i18n.js';
 
 const r = Router();
 
@@ -26,7 +27,8 @@ async function currentMatches(s) {
   const x = await loadFile(s.firm_id, s.file_id, { withDocs: false });
   const p = x?.people.find(q => q.id === s.person_id);
   if (!p) return { ok: false };
-  return { ok: snapshotHash(signingSnapshot(x, p, x.rep)) === s.snapshot_hash, x, p };
+  // Rebuilt in the language the request was sent in, never the language of whoever is asking.
+  return { ok: snapshotMatches(x, p, x.rep, s.lang, s.snapshot_hash), x, p };
 }
 
 function publicView(s, snap, extra = {}) {
@@ -71,7 +73,7 @@ r.post('/sign/:token', async (req, res) => {
   const signedAt = new Date();
   const email = dec(s.email_enc);
   const ua = String(req.get('user-agent') || '').slice(0, 300);
-  const pdf = await signedPacketPdf(snap, { signature: b.signature, signedName: b.name, signedAt, sentAt: s.sent_at, viewedAt: s.viewed_at, ip: req.ip, ua, email, snapshotHash: s.snapshot_hash });
+  const pdf = await signedPacketPdf(snap, { signature: b.signature, signedName: b.name, signedAt, sentAt: s.sent_at, viewedAt: s.viewed_at, ip: req.ip, ua, email, snapshotHash: s.snapshot_hash }, s.lang);
   const key = await storage.put(s.file_id, pdf);
   const won = await tx(async c => {
     const u = await c.query("UPDATE sign_requests SET status='signed', signed_at=$2, signed_name_enc=$3, signature_enc=$4, signer_ip=$5, signer_ua=$6, signed_pdf_key=$7, signed_pdf_hash=$8 WHERE id=$1 AND status='sent'",
@@ -90,7 +92,18 @@ r.post('/sign/:token', async (req, res) => {
   const att = [{ filename: `signed-${snap.signer.replace(/[^\p{L}\p{N}]+/gu, '-')}.pdf`, content: pdf }];
   const sends = [sendMail({ firmId: s.firm_id, to: email, subject: L.doneS, text: L.done, html: layout({ heading: L.doneS, paras: [L.h(snap.signer), L.done], dir: L.dir || 'ltr' }), attachments: att })];
   const repTo = rep.email || owner?.email;
-  if (repTo) sends.push(sendMail({ firmId: s.firm_id, to: repTo, subject: `${snap.signer} signed their documents`, text: `${snap.signer} signed ${snap.docs.map(d => d.code).join(', ')} for ${CT[m.x.type].n}. The signed copy is attached and saved in the file.`, html: layout({ heading: `${snap.signer} signed`, paras: [`${snap.signer} signed ${snap.docs.map(d => d.code).join(', ')} for ${CT[m.x.type].n}.`, 'The signed copy is attached and saved in the client file.'] }), attachments: att }));
+  if (repTo) {
+    // The representative's copy is in the representative's own language (their Landed setting).
+    const mail = withLang(await userLang({ id: m.x.ownerId }), () => {
+      const vars = { name: snap.signer, codes: snap.docs.map(d => d.code).join(', '), app: CT[m.x.type].n };
+      return {
+        subject: t('{name} signed their documents', vars),
+        text: t('{name} signed {codes} for {app}. The signed copy is attached and saved in the file.', vars),
+        html: layout({ heading: t('{name} signed', vars), paras: [t('{name} signed {codes} for {app}.', vars), t('The signed copy is attached and saved in the client file.')] }),
+      };
+    });
+    sends.push(sendMail({ firmId: s.firm_id, to: repTo, ...mail, attachments: att }));
+  }
   const results = await Promise.allSettled(sends);
   await audit({ firmId: s.firm_id, fileId: s.file_id, actor: 'system', action: 'sign.copies', detail: results.every(x => x.status === 'fulfilled') ? `Signed copies emailed to ${snap.signer} and the representative` : 'Signed copies could not be emailed to everyone — download them from the file', ip: null });
   res.json(publicView({ ...s, status: 'signed', signed_at: signedAt }, snap));

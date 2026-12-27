@@ -13,9 +13,10 @@
 //   ...:digits        digits only (UCI, phone)   ...:upper  capitals
 // Paths come from `python3 server/forms/xfa.py fields < form.pdf`. Boxes Landed has no
 // data for (background questions, addresses split into parts) are left for the consultant
-// and listed in "left".
+// and listed in "left" (English) and "left_fr" (French, used when the request or document is in French).
 import { readFileSync, readdirSync } from 'node:fs';
 import { pv, av } from '../../public/shared/rules.js';
+import { t, lang } from '../../public/shared/i18n.js';
 
 const COUNTRY = JSON.parse(readFileSync(new URL('./ircc-countries.json', import.meta.url), 'utf8'));
 const SEX = { F: ['Female', 'F'], M: ['Male', 'M'], X: ['Unspecified', 'X', 'Another gender'], U: ['Unknown', 'U'] };
@@ -73,8 +74,8 @@ function countryNotes(map, ctx) {
       const name = pv(person, k);
       if (!name || COUNTRY[name]) continue;
       notes.push(name === 'United Kingdom'
-        ? `${label}: IRCC splits the UK (England, Scotland, Wales, Northern Ireland, or a type of British citizenship) — choose it in the form.`
-        : `${label}: “${name}” has no IRCC code — choose it in the form.`);
+        ? t('{label}: IRCC splits the UK (England, Scotland, Wales, Northern Ireland, or a type of British citizenship) — choose it in the form.', { label: t(label) })
+        : t('{label}: “{name}” has no IRCC code — choose it in the form.', { label: t(label), name }));
     }
   }
   return [...new Set(notes)];
@@ -96,7 +97,8 @@ function load() {
           if (v != null) values[path] = v;
         }
         const notes = countryNotes(map, ctx);
-        if (map.left) notes.push(`Not filled by Landed: ${map.left} Complete these in Adobe Reader.`);
+        const left = lang() === 'fr' && map.left_fr ? map.left_fr : map.left;
+        if (left) notes.push(t('Not filled by Landed: {left} Complete these in Adobe Reader.', { left }));
         return { values, notes };
       },
     };

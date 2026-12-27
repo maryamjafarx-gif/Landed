@@ -10,5 +10,6 @@
     "page1/SubC/sub3/marital": "pa.marital:marital",
     "page1/SubC/sub3/citizensub/citizencountry": "pa.citizenship:country"
   },
-  "left": "the Sponsorship Agreement Holder, constituent group and co-sponsor details (names, addresses, phones, emails), the principal applicant's place of birth and any other citizenship, the family members and linked applicants, the settlement plan, the financial table, and the signatures."
+  "left": "the Sponsorship Agreement Holder, constituent group and co-sponsor details (names, addresses, phones, emails), the principal applicant's place of birth and any other citizenship, the family members and linked applicants, the settlement plan, the financial table, and the signatures.",
+  "left_fr": "les renseignements sur le signataire d’entente de parrainage, le groupe constitutif et le corépondant (noms, adresses, téléphones, courriels), le lieu de naissance du demandeur principal et toute autre citoyenneté, les membres de la famille et les demandeurs liés, le plan d’établissement, le tableau financier et les signatures."
 }

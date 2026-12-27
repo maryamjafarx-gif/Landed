@@ -11,5 +11,6 @@
     "page1/SectionA/SectionAinfo/Applicant/PaddedEntry/PersonalData/Row/MaritalStatus": "p.marital:marital",
     "page1/SectionA/SectionAinfo/Applicant/PaddedEntry/PersonalData/Row/Email": "p.email"
   },
-  "left": "whether you were physically present at your marriage, the details of your spouse or partner, parents, children and brothers and sisters, and the signature."
+  "left": "whether you were physically present at your marriage, the details of your spouse or partner, parents, children and brothers and sisters, and the signature.",
+  "left_fr": "si vous étiez physiquement présent à votre mariage, les renseignements sur votre époux ou conjoint, vos parents, vos enfants et vos frères et sœurs, ainsi que la signature."
 }

@@ -3,6 +3,25 @@
 // enforce the same checks (signing readiness, export gate) the UI shows.
 
 import { canonicalCountry } from './countries.js';
+import { t, withLang, fmtNum } from './i18n.js';
+
+// Language: the data below stays in English — keys and stored values never change.
+// Labels are translated when they are read (lazy getters), so the same objects show
+// French or English depending on the current language (see ./i18n.js).
+/** Replace string properties of o with getters that return t(english). */
+function lazy(o, keys) {
+  for (const k of keys) {
+    const en = o[k];
+    if (typeof en === 'string') Object.defineProperty(o, k, { get: () => t(en), enumerable: true, configurable: true });
+  }
+  return o;
+}
+/** Display label for a stored English value (document names, relationships, licence classes, document types…). */
+export const label = v => t(v);
+export const docLabel = label, relLabel = label, roleLabel = label, docTypeLabel = label, optionLabel = label;
+const CODES = new Set(['Service agreement', 'IRCC portal', 'Basis of Claim', 'IRB counsel', 'Schedule 4', 'Schedule 5', 'IMM 0008 Sch 2', 'eTA', 'IEC']);
+/** Display label for a form code ('Schedule 4' → 'Annexe 4'); IMM numbers stay as they are. The code itself is a key — never store the label. */
+export const formCodeLabel = code => (CODES.has(code) ? t(code) : code);
 
 /* ---------- person fields ---------- */
 export const PF = [
@@ -12,7 +31,10 @@ export const PF = [
   ['marital', 'Marital status', 'Personal'], ['occupation', 'Current occupation', 'Personal'],
   ['email', 'Email', 'Contact', 'email'], ['phone', 'Phone', 'Contact', 'tel'], ['address', 'Mailing address', 'Contact'], ['residence', 'Country of residence', 'Contact'],
 ];
-export const PL = Object.fromEntries(PF.map(f => [f[0], f[1]]));
+for (const f of PF) lazy(f, [1, 2]); // label and group translate when read
+/** English labels, for AI prompts and anything that must not depend on the language. */
+export const PL_EN = Object.fromEntries(PF.map(f => [f[0], withLang('en', () => f[1])]));
+export const PL = lazy({ ...PL_EN }, Object.keys(PL_EN));
 export const PERSON_KEYS = PF.map(f => f[0]);
 export const ID = PF.slice(0, 11).map(f => f[0]);
 const CORE = PF.map(f => f[0]);
@@ -35,18 +57,20 @@ export const A = {
   hc: ['Main humanitarian factors'], claimDate: ['Date of arrival in Canada', 'date'], fear: ['Country feared and main reason (summary)'], removal: ['Removal order or PRRA notice date', 'date'],
   g5: ['Sponsoring group (Group of Five, community sponsor or SAH)'], prCard: ['PR card number'], prExp: ['PR card expiry', 'date'], days: ['Days physically present in Canada, last 5 years', 'number'],
 };
+export const A_EN = Object.fromEntries(Object.entries(A).map(([k, v]) => [k, v[0]]));
+for (const v of Object.values(A)) lazy(v, [0]); // A[k][0] is the translated label; A[k][1] the type
 export const OPTIONAL_APP = ['uci', 'marriage'];
 
 /* ---------- what each field accepts ---------- */
 // IRCC's list: Female, Male, Another gender (X) and Unknown (U).
-export const SEX = [['F', 'Female'], ['M', 'Male'], ['X', 'Another gender (X)'], ['U', 'Unknown (U)']];
+export const SEX = [['F', 'Female'], ['M', 'Male'], ['X', 'Another gender (X)'], ['U', 'Unknown (U)']].map(o => lazy(o, [1]));
 // The marital status options on IRCC forms.
 export const MARITAL = ['Annulled marriage', 'Common-law', 'Divorced', 'Legally separated', 'Married', 'Single', 'Widowed', 'Unknown'];
 export const PROVINCES = ['Alberta', 'British Columbia', 'Manitoba', 'New Brunswick', 'Newfoundland and Labrador', 'Northwest Territories', 'Nova Scotia', 'Nunavut', 'Ontario', 'Prince Edward Island', 'Québec', 'Saskatchewan', 'Yukon'];
 const COUNTRY_FIELDS = ['birthCountry', 'citizenship', 'passportCountry', 'residence'];
 /** How a field is entered: a fixed list (select), a country list, or typed with a character filter. */
 export const KIND = {
-  sex: { select: SEX }, marital: { select: MARITAL.map(m => [m, m]) }, prov: { select: PROVINCES.map(m => [m, m]) },
+  sex: { select: SEX }, marital: { select: MARITAL.map(m => lazy([m, m], [1])) }, prov: { select: PROVINCES.map(m => lazy([m, m], [1])) },
   ...Object.fromEntries(COUNTRY_FIELDS.map(k => [k, { country: 1 }])),
   birthCity: { city: 'birthCountry' }, // suggestions only — any place can be typed
   phone: { filter: 'phone', mode: 'tel', max: 22, ph: '+90 532 123 4567' },
@@ -79,24 +103,24 @@ export function formatUci(v) {
 export function fieldProblem(k, v) {
   if (!v) return '';
   const K = KIND[k] || {};
-  if (k === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)) return 'Doesn’t look like an email address (name@example.com).';
-  if (K.country && !canonicalCountry(v)) return 'Pick a country from the list.';
-  if (K.select && !K.select.some(o => o[0] === v)) return 'Pick one of the options.';
-  if (k === 'phone') { const n = v.replace(/\D/g, '').length; if (n < 7 || n > 15) return 'A phone number has 7 to 15 digits, with the country code.'; }
-  if (k === 'uci') { const n = v.replace(/\D/g, '').length; if (n !== 8 && n !== 10) return 'A UCI is 8 or 10 digits.'; }
-  if (k === 'dli' && !/^O\d{11}$/.test(v)) return 'DLI numbers are the letter O followed by 11 digits.';
-  if (k === 'passportNo' && v.length < 5) return 'Too short for a passport number.';
-  if ('min' in K && (isNaN(+v) || +v < K.min)) return 'Must be a number, 0 or more.';
-  if ('maxv' in K && +v > K.maxv) return `Can’t be more than ${K.maxv.toLocaleString('en-CA')}.`;
+  if (k === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)) return t('Doesn’t look like an email address (name@example.com).');
+  if (K.country && !canonicalCountry(v)) return t('Pick a country from the list.');
+  if (K.select && !K.select.some(o => o[0] === v)) return t('Pick one of the options.');
+  if (k === 'phone') { const n = v.replace(/\D/g, '').length; if (n < 7 || n > 15) return t('A phone number has 7 to 15 digits, with the country code.'); }
+  if (k === 'uci') { const n = v.replace(/\D/g, '').length; if (n !== 8 && n !== 10) return t('A UCI is 8 or 10 digits.'); }
+  if (k === 'dli' && !/^O\d{11}$/.test(v)) return t('DLI numbers are the letter O followed by 11 digits.');
+  if (k === 'passportNo' && v.length < 5) return t('Too short for a passport number.');
+  if ('min' in K && (isNaN(+v) || +v < K.min)) return t('Must be a number, 0 or more.');
+  if ('maxv' in K && +v > K.maxv) return t('Can’t be more than {n}.', { n: fmtNum(K.maxv) });
   return '';
 }
 
 /* ---------- catalogue ---------- */
-const f = (code, t, who, req, ch = 'pdf', w) => ({ code, t, who, req, ch, w });
+const f = (code, title, who, req, ch = 'pdf', w) => lazy({ code, t: title, who, req, ch, w }, ['t']);
 const P = 'portal';
 const PRCORE = [f('IMM 0008', 'Generic Application Form for Canada', 'pa', G8, P), f('IMM 5669', 'Schedule A – Background / Declaration', 'adults', SA, P), f('IMM 5406', 'Additional Family Information', 'adults', BIO, P), f('IMM 5562', 'Supplementary Information – Your Travels', 'adults', TRAV, P)];
 const PRDOCS = ['Passports', 'Police certificates (each country 6+ months)', 'Immigration medical exam', 'Digital photos', 'Birth certificates'];
-export const CATS = { visit: 'Visit', study: 'Study', work: 'Work', pr: 'Permanent residence', family: 'Family sponsorship', hc: 'Humanitarian', ref: 'Refugee & protection', status: 'Citizenship & PR status' };
+export const CATS = lazy({ visit: 'Visit', study: 'Study', work: 'Work', pr: 'Permanent residence', family: 'Family sponsorship', hc: 'Humanitarian', ref: 'Refugee & protection', status: 'Citizenship & PR status' }, ['visit', 'study', 'work', 'pr', 'family', 'hc', 'ref', 'status']);
 export const C = [
   { id: 'trv', cat: 'visit', n: 'Visitor visa', d: 'Tourism, family visits or business trips', w: 'out', deps: 1, app: ['purpose', 'from', 'to', 'funds', 'uci'], forms: [f('IMM 5257', 'Application for Temporary Resident Visa', 'pa', CORE), f('IMM 5645', 'Family Information', 'adults', BIO)], docs: ['Passport (all stamped pages)', 'Photo', 'Proof of funds', 'Invitation letter or itinerary', 'Ties to home country (job, property, family)'] },
   { id: 'super', cat: 'visit', n: 'Super visa', d: 'Parents and grandparents, stays up to 5 years at a time', w: 'out', app: ['from', 'income', 'insurance', 'uci'], forms: [f('IMM 5257', 'Application for Temporary Resident Visa', 'pa', CORE), f('IMM 5645', 'Family Information', 'adults', BIO)], docs: ['Letter of invitation from child or grandchild', 'Host’s proof of income (notice of assessment)', 'Canadian medical insurance (1 year)', 'Proof of relationship', 'Immigration medical exam'] },
@@ -126,30 +150,32 @@ export const C = [
   { id: 'prtd', cat: 'status', n: 'PR travel document', d: 'Return to Canada as a PR without a valid card', w: 'out', app: ['prCard', 'days'], forms: [f('IMM 5524', 'Application for a Permanent Resident Travel Document', 'pa', CIT)], docs: ['Copy of PR card or COPR', 'Proof of meeting residency obligation', 'Photos'] },
   { id: 'restore', cat: 'status', n: 'Restoration of temporary status', d: 'Within 90 days of losing visitor, student or worker status', w: 'in', app: ['status', 'statusExp', 'uci'], forms: [f('IMM 5708 / 5709 / 5710', 'Change conditions form with restoration requested', 'pa', CORE)], docs: ['Expired permit', 'Explanation of what happened', 'Proof of funds'] },
 ];
-export const CT = Object.fromEntries(C.map(t => [t.id, t]));
+// Application names and descriptions translate when read; t.docs stays English (checklist keys) — show them with docLabel().
+for (const x of C) lazy(x, ['n', 'd']);
+export const CT = Object.fromEntries(C.map(x => [x.id, x]));
 export const ROLES = ['RCIC (Class L2)', 'RCIC-IRB (Class L3)', 'Lawyer (provincial law society)', 'Québec notary', 'Ontario paralegal (LSO)', 'Unpaid representative'];
 export const IRBOK = r => !/^RCIC \(/.test(r || '') && r !== 'RCIC';
-export const ROLE = { pa: 'Principal applicant', sp: 'Sponsor', dep: 'Family member' };
+export const ROLE = lazy({ pa: 'Principal applicant', sp: 'Sponsor', dep: 'Family member' }, ['pa', 'sp', 'dep']);
 export const REL = ['Spouse or partner', 'Child', 'Other dependant'];
 export const DOC_TYPES = ['Passport bio page', 'Passport stamps', 'National ID', 'Birth certificate', 'Marriage certificate', 'Language test result', 'Tax assessment', 'Letter of acceptance', 'Job offer', 'PR card', 'Other'];
 export const LANGS = ['English', 'Français', 'Türkçe', 'فارسی', 'हिन्दी', 'Español', '中文', 'العربية', 'Português'];
 
-export const REP = { code: 'IMM 5476', t: 'Use of a Representative', req: NM, ch: 'pdf', rep: 1 };
-export const AGR = { code: 'Service agreement', t: 'Client–representative service agreement', req: ['family', 'given', 'email', 'phone', 'address'], ch: 'pdf', agr: 1, rep: 1 };
+export const REP = lazy({ code: 'IMM 5476', t: 'Use of a Representative', req: NM, ch: 'pdf', rep: 1 }, ['t']);
+export const AGR = lazy({ code: 'Service agreement', t: 'Client–representative service agreement', req: ['family', 'given', 'email', 'phone', 'address'], ch: 'pdf', agr: 1, rep: 1 }, ['t']);
 
 /* ---------- helpers on a file object ---------- */
-export const whereTxt = w => (w === 'in' ? 'inside Canada' : 'outside Canada');
+export const whereTxt = w => (w === 'in' ? t('inside Canada') : t('outside Canada'));
 export const pv = (p, k) => p.c?.[k]?.v || '';
 export const av = (x, k) => x.app?.[k]?.v || '';
-export const pname = p => `${pv(p, 'given')} ${pv(p, 'family')}`.trim() || (p.role === 'dep' ? (p.rel || 'Family member') : ROLE[p.role]);
+export const pname = p => `${pv(p, 'given')} ${pv(p, 'family')}`.trim() || (p.role === 'dep' ? t(p.rel || 'Family member') : ROLE[p.role]);
 export const age = (p, now = Date.now()) => (pv(p, 'dob') ? (now - new Date(pv(p, 'dob'))) / 3.15576e10 : null);
 export const adult = p => { const a = age(p); return a == null ? p.role !== 'dep' || p.rel === 'Spouse or partner' : a >= 18; };
 export const contact = x => x.people.find(p => p.role === 'sp') || x.people[0];
 export const appKeysFor = x => CT[x.type].app.filter(k => !(['status', 'statusExp'].includes(k) && x.where === 'out'));
 
 export function formsFor(x, p) {
-  const t = CT[x.type];
-  const out = t.forms.filter(fm => (!fm.w || fm.w === x.where) && (
+  const ct = CT[x.type];
+  const out = ct.forms.filter(fm => (!fm.w || fm.w === x.where) && (
     fm.who === 'pa' ? p.role === 'pa'
       : fm.who === 'sp' ? p.role === 'sp'
         : fm.who === 'sp+pa' ? p.role !== 'dep'
@@ -175,54 +201,54 @@ export function unverified(x) {
 
 /* ---------- validation ---------- */
 export function issues(x, rep, nowMs = Date.now()) {
-  const t = CT[x.type], out = [], now = new Date(nowMs), D = s => (s ? new Date(s) : null);
+  const ct = CT[x.type], out = [], now = new Date(nowMs), D = s => (s ? new Date(s) : null);
   for (const p of x.people) {
     const n = pname(p), exp = D(pv(p, 'passportExpiry'));
     if (exp) {
       const m = (exp - now) / 2.63e9;
-      if (m < 0) out.push(['err', `${n}: passport has expired.`]);
-      else if (m < 6) out.push(['wrn', `${n}: passport expires in under 6 months.`]);
+      if (m < 0) out.push(['err', t('{name}: passport has expired.', { name: n })]);
+      else if (m < 6) out.push(['wrn', t('{name}: passport expires in under 6 months.', { name: n })]);
       const to = D(av(x, 'to'));
-      if (to && exp < to) out.push(['err', `${n}: passport expires before the intended end date.`]);
+      if (to && exp < to) out.push(['err', t('{name}: passport expires before the intended end date.', { name: n })]);
     }
     const iss = D(pv(p, 'passportIssue'));
-    if (iss && exp && iss >= exp) out.push(['err', `${n}: passport issue date is after the expiry date.`]);
+    if (iss && exp && iss >= exp) out.push(['err', t('{name}: passport issue date is after the expiry date.', { name: n })]);
     const dob = D(pv(p, 'dob'));
-    if (dob && dob > now) out.push(['err', `${n}: date of birth is in the future.`]);
-    if (p.role !== 'dep' && age(p, nowMs) != null && age(p, nowMs) < 18) out.push(['wrn', `${n} is under 18 — a parent or guardian signs.`]);
-    if (p.role === 'sp' && age(p, nowMs) != null && age(p, nowMs) < 18) out.push(['err', `${n}: sponsors must be at least 18.`]);
-    for (const k of ['family', 'given']) if (pv(p, k) && /[^A-Za-zÀ-ÿ' \-]/.test(pv(p, k))) out.push(['wrn', `${n}: ${PL[k].toLowerCase()} has unusual characters.`]);
-    for (const k of PERSON_KEYS) { const pr = fieldProblem(k, pv(p, k)); if (pr) out.push(['err', `${n}: ${PL[k].toLowerCase()} — ${pr}`]); }
+    if (dob && dob > now) out.push(['err', t('{name}: date of birth is in the future.', { name: n })]);
+    if (p.role !== 'dep' && age(p, nowMs) != null && age(p, nowMs) < 18) out.push(['wrn', t('{name} is under 18 — a parent or guardian signs.', { name: n })]);
+    if (p.role === 'sp' && age(p, nowMs) != null && age(p, nowMs) < 18) out.push(['err', t('{name}: sponsors must be at least 18.', { name: n })]);
+    for (const k of ['family', 'given']) if (pv(p, k) && /[^A-Za-zÀ-ÿ' \-]/.test(pv(p, k))) out.push(['wrn', t('{name}: {field} has unusual characters.', { name: n, field: PL[k].toLowerCase() })]);
+    for (const k of PERSON_KEYS) { const pr = fieldProblem(k, pv(p, k)); if (pr) out.push(['err', t('{name}: {field} — {problem}', { name: n, field: PL[k].toLowerCase(), problem: pr })]); }
     (p.travel || []).forEach((r, i) => {
-      if (r.date && D(r.date) > now) out.push(['err', `${n}: travel row ${i + 1} is in the future.`]);
-      if (r.dir === 'unknown') out.push(['wrn', `${n}: travel row ${i + 1} needs entry or exit.`]);
+      if (r.date && D(r.date) > now) out.push(['err', t('{name}: travel row {row} is in the future.', { name: n, row: i + 1 })]);
+      if (r.dir === 'unknown') out.push(['wrn', t('{name}: travel row {row} needs entry or exit.', { name: n, row: i + 1 })]);
     });
   }
-  for (const k of appKeysFor(x)) { const pr = fieldProblem(k, av(x, k)); if (pr) out.push(['err', `${A[k][0]} — ${pr}`]); }
-  if (D(av(x, 'from')) && D(av(x, 'to')) && D(av(x, 'to')) < D(av(x, 'from'))) out.push(['err', 'Intended end date is before the start date.']);
+  for (const k of appKeysFor(x)) { const pr = fieldProblem(k, av(x, k)); if (pr) out.push(['err', t('{field} — {problem}', { field: A[k][0], problem: pr })]); }
+  if (D(av(x, 'from')) && D(av(x, 'to')) && D(av(x, 'to')) < D(av(x, 'from'))) out.push(['err', t('Intended end date is before the start date.')]);
   const se = D(av(x, 'statusExp'));
-  if (t.app.includes('statusExp') && x.where === 'in' && se) {
+  if (ct.app.includes('statusExp') && x.where === 'in' && se) {
     const dd = (now - se) / 864e5;
-    if (dd > 90) out.push(['err', 'Status expired more than 90 days ago — restoration is no longer available.']);
-    else if (dd > 0) out.push(['err', `Status expired ${Math.ceil(dd)} days ago — apply for restoration within 90 days.`]);
-    else if (dd > -30) out.push(['wrn', 'Status expires within 30 days — file before it expires to keep maintained status.']);
+    if (dd > 90) out.push(['err', t('Status expired more than 90 days ago — restoration is no longer available.')]);
+    else if (dd > 0) out.push(['err', t('Status expired {n} days ago — apply for restoration within 90 days.', { n: Math.ceil(dd) })]);
+    else if (dd > -30) out.push(['wrn', t('Status expires within 30 days — file before it expires to keep maintained status.')]);
   }
-  if (av(x, 'ita') && ['ee', 'pgp'].includes(t.id)) {
+  if (av(x, 'ita') && ['ee', 'pgp'].includes(ct.id)) {
     const left = Math.ceil((D(av(x, 'ita')).getTime() + 60 * 864e5 - now) / 864e5);
-    out.push([left < 10 ? 'err' : 'wrn', left < 0 ? 'The 60-day deadline after the invitation has passed.' : `${left} days left of the 60-day deadline after the invitation.`]);
+    out.push([left < 10 ? 'err' : 'wrn', left < 0 ? t('The 60-day deadline after the invitation has passed.') : t('{n} days left of the 60-day deadline after the invitation.', { n: left })]);
   }
-  if (t.id === 'cit' && av(x, 'days') && +av(x, 'days') < 1095) out.push(['err', `Physical presence is ${av(x, 'days')} days — citizenship needs at least 1,095 in the last 5 years.`]);
-  if (['prc', 'prtd'].includes(t.id) && av(x, 'days') && +av(x, 'days') < 730) out.push(['err', `Physical presence is ${av(x, 'days')} days — the PR residency obligation is 730 days in 5 years.`]);
-  if (t.id === 'sp' && x.where === 'out' && !av(x, 'pal')) out.push(['wrn', 'Most study permit applicants need a provincial attestation letter — confirm if exempt.']);
-  if (t.irb && x.stage === 'irb' && !IRBOK(rep?.role) && !x.transfer) out.push(['err', 'This claim is with the IRB. Your licence class can’t represent the client there — transfer the file or bring in an authorized representative.']);
-  if (rep?.role?.startsWith('RCIC') && rep.lic && !/^R\d{6}$/i.test(rep.lic.trim())) out.push(['wrn', 'CICC licence numbers usually look like R123456.']);
+  if (ct.id === 'cit' && av(x, 'days') && +av(x, 'days') < 1095) out.push(['err', t('Physical presence is {n} days — citizenship needs at least 1,095 in the last 5 years.', { n: av(x, 'days') })]);
+  if (['prc', 'prtd'].includes(ct.id) && av(x, 'days') && +av(x, 'days') < 730) out.push(['err', t('Physical presence is {n} days — the PR residency obligation is 730 days in 5 years.', { n: av(x, 'days') })]);
+  if (ct.id === 'sp' && x.where === 'out' && !av(x, 'pal')) out.push(['wrn', t('Most study permit applicants need a provincial attestation letter — confirm if exempt.')]);
+  if (ct.irb && x.stage === 'irb' && !IRBOK(rep?.role) && !x.transfer) out.push(['err', t('This claim is with the IRB. Your licence class can’t represent the client there — transfer the file or bring in an authorized representative.')]);
+  if (rep?.role?.startsWith('RCIC') && rep.lic && !/^R\d{6}$/i.test(rep.lic.trim())) out.push(['wrn', t('CICC licence numbers usually look like R123456.')]);
   const un = unverified(x);
-  if (un) out.push(['wrn', `${un} AI-read value${un > 1 ? 's are' : ' is'} not yet verified.`]);
+  if (un) out.push(['wrn', un > 1 ? t('{n} AI-read values are not yet verified.', { n: un }) : t('1 AI-read value is not yet verified.')]);
   return out;
 }
 
 /** Which people still have missing required fields, as "Name: Field" strings. */
-export const missingAll = x => x.people.flatMap(p => [...new Set(formsFor(x, p).flatMap(fm => missing(p, fm.req)))].map(k => pname(p) + ': ' + PL[k]));
+export const missingAll = x => x.people.flatMap(p => [...new Set(formsFor(x, p).flatMap(fm => missing(p, fm.req)))].map(k => t('{name}: {field}', { name: pname(p), field: PL[k] })));
 export const appMissing = x => appKeysFor(x).filter(k => !OPTIONAL_APP.includes(k) && !av(x, k));
 
 /** Export gate — the server calls this before building a package. */
@@ -239,31 +265,46 @@ export function readiness(x, rep) {
 }
 
 /* ---------- service agreement text ---------- */
+// The contract a client signs. Call it in the client's language: withLang(clientLang, () => agreementSections(x, rep)).
 export function agreementSections(x, rep) {
-  const t = CT[x.type], r = rep || {}, c = contact(x), n = pname(c), dash = v => v || '—';
-  const codes = [...new Set(x.people.flatMap(p => formsFor(x, p).filter(q => !q.agr).map(q => q.code)))];
+  const ct = CT[x.type], r = rep || {}, c = contact(x), n = pname(c), dash = v => v || '—';
+  const codes = [...new Set(x.people.flatMap(p => formsFor(x, p).filter(q => !q.agr).map(q => formCodeLabel(q.code))))];
   const others = x.people.filter(p => p !== c).map(pname);
   return [
-    { h: 'Parties', p: `Representative: ${dash(r.name)}, ${dash(r.role)}, licence ${dash(r.lic)}, ${dash(r.firm)}, ${dash(r.addr)}, ${dash(r.phone)}, ${dash(r.email)}. Client: ${n}, born ${dash(pv(c, 'dob'))}, ${dash(pv(c, 'address'))}, ${dash(pv(c, 'email'))}, ${dash(pv(c, 'phone'))}.${others.length ? ' Also covering: ' + others.join(', ') + '.' : ''}` },
-    { h: '1. Services', p: `Preparation and submission of: ${t.n} (${whereTxt(x.where)}), including ${codes.join(', ')}, and correspondence with IRCC on this file.` },
-    { h: '2. Fees and payment', p: `Professional fee: CAD ${dash(x.fee)} plus applicable taxes. Schedule: ${dash(x.sched)}. Disbursements: ${dash(x.disb)}.` },
-    { h: '3. Client responsibilities', p: 'The client will provide complete, truthful information and documents and review every form before it is signed. Misrepresentation can lead to refusal and a five-year ban.' },
-    { h: '4. No guarantee', p: 'The decision rests with IRCC. No outcome or processing time is guaranteed.' },
-    { h: '5. Confidentiality', p: 'Client information is kept confidential, used only for this file and stored securely.' },
-    { h: '6. Termination and complaints', p: 'Either party may end this agreement in writing. Unearned fees will be refunded. Complaints may be made to the representative’s regulator.' },
+    { h: t('Parties'), p: t('Representative: {name}, {role}, licence {lic}, {firm}, {addr}, {phone}, {email}. Client: {client}, born {dob}, {caddr}, {cemail}, {cphone}.', { name: dash(r.name), role: r.role ? roleLabel(r.role) : '—', lic: dash(r.lic), firm: dash(r.firm), addr: dash(r.addr), phone: dash(r.phone), email: dash(r.email), client: n, dob: dash(pv(c, 'dob')), caddr: dash(pv(c, 'address')), cemail: dash(pv(c, 'email')), cphone: dash(pv(c, 'phone')) }) + (others.length ? ' ' + t('Also covering: {names}.', { names: others.join(', ') }) : '') },
+    { h: t('1. Services'), p: t('Preparation and submission of: {application} ({where}), including {forms}, and correspondence with IRCC on this file.', { application: ct.n, where: whereTxt(x.where), forms: codes.join(', ') }) },
+    { h: t('2. Fees and payment'), p: t('Professional fee: CAD {fee} plus applicable taxes. Schedule: {sched}. Disbursements: {disb}.', { fee: dash(x.fee), sched: dash(x.sched), disb: dash(x.disb) }) },
+    { h: t('3. Client responsibilities'), p: t('The client will provide complete, truthful information and documents and review every form before it is signed. Misrepresentation can lead to refusal and a five-year ban.') },
+    { h: t('4. No guarantee'), p: t('The decision rests with IRCC. No outcome or processing time is guaranteed.') },
+    { h: t('5. Confidentiality'), p: t('Client information is kept confidential, used only for this file and stored securely.') },
+    { h: t('6. Termination and complaints'), p: t('Either party may end this agreement in writing. Unearned fees will be refunded. Complaints may be made to the representative’s regulator.') },
   ];
 }
 
 /* ---------- what a signer is shown and signs ---------- */
-export const DECLARATION = 'I have read these documents, the information is true, complete and correct, and I agree to sign them electronically.';
-export function signingSnapshot(x, p, rep) {
-  const r = rep || {};
-  const docs = esign(x, p).map(fm => {
-    const d = { code: fm.code, title: fm.t, fields: fm.req.map(k => [PL[k], pv(p, k)]) };
-    if (fm.agr) d.sections = agreementSections(x, r);
-    else if (fm.code === REP.code) d.note = `I appoint ${r.name || '—'} (${r.role || '—'}, licence ${r.lic || '—'}, ${r.firm || '—'}) to represent me in my ${CT[x.type].n} application, and I authorize IRCC to share information from my file with this representative.`;
-    else d.note = `I confirm that the information above, to be entered on ${fm.code} (${fm.t}), is true and complete.`;
-    return d;
+const DECLARATION_EN = 'I have read these documents, the information is true, complete and correct, and I agree to sign them electronically.';
+/** The declaration a signer accepts, in the current language (a string in English; read DECLARATION for the current language). */
+export const declaration = () => t(DECLARATION_EN);
+export const DECLARATION = DECLARATION_EN;
+/**
+ * What a signer is shown and signs, in language lng, or in the current language when lng is omitted
+ * (so withLang(clientLang, () => signingSnapshot(x, p, rep)) works). Its hash depends on the language:
+ * always build it in a fixed language (the sign request's), never the viewer's — see clientSnapshot on the server.
+ * English output is exactly what it was before French existed, so old fingerprints still match.
+ */
+export function signingSnapshot(x, p, rep, lng) {
+  const run = fn => (lng ? withLang(lng, fn) : fn());
+  return run(() => {
+    const r = rep || {}, ct = CT[x.type];
+    const docs = esign(x, p).map(fm => {
+      const d = { code: fm.code, title: fm.t, fields: fm.req.map(k => [PL[k], pv(p, k)]) };
+      const lbl = formCodeLabel(fm.code);
+      if (lbl !== fm.code) d.label = lbl; // only when translated, so English snapshots (and their hashes) are unchanged
+      if (fm.agr) d.sections = agreementSections(x, r);
+      else if (fm.code === REP.code) d.note = t('I appoint {name} ({role}, licence {lic}, {firm}) to represent me in my {application} application, and I authorize IRCC to share information from my file with this representative.', { name: r.name || '—', role: r.role ? roleLabel(r.role) : '—', lic: r.lic || '—', firm: r.firm || '—', application: ct.n });
+      else d.note = t('I confirm that the information above, to be entered on {code} ({title}), is true and complete.', { code: lbl, title: fm.t });
+      return d;
+    });
+    return { application: ct.n, where: whereTxt(x.where), signer: pname(p), rep: { name: r.name || '', role: r.role || '', lic: r.lic || '', firm: r.firm || '' }, declaration: t(DECLARATION_EN), docs };
   });
-  return { application: CT[x.type].n, where: whereTxt(x.where), signer: pname(p), rep: { name: r.name || '', role: r.role || '', lic: r.lic || '', firm: r.firm || '' }, declaration: DECLARATION, docs };
 }

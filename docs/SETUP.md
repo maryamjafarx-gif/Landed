@@ -100,11 +100,27 @@ Set **ALERT_EMAIL** to your own email address (or several, comma-separated). Hig
 
 ## Backups
 
-Your host's automatic disk backups cover everything. In addition, add a nightly database dump (`crontab -e`):
+Your host's automatic disk backups cover everything. In addition, back up Landed itself every night — the database **and** the uploaded documents, in one file:
+
 ```
-0 2 * * * cd /root/landed && docker compose exec -T db pg_dump -U landed landed | gzip > /root/backups/landed-$(date +\%F).sql.gz
+./scripts/backup.sh
 ```
-Uploaded documents live in the `uploads` Docker volume (already encrypted). Copy both off the server regularly (e.g. to a Canadian object-storage bucket). Test a restore once.
+
+It saves `../backups/landed-DATE.tar.gz`, checks the dump isn't empty, adds checksums and keeps the newest 30. To run it every night at 2 am, type `crontab -e` and add:
+
+```
+0 2 * * * cd /root/landed && ./scripts/backup.sh >> ../backups/backup.log 2>&1
+```
+
+**Copy backups off the server** (e.g. to an encrypted cloud bucket) — a backup on the same machine doesn't help if the machine is lost. Backups are encrypted with your MASTER_KEY, so store the key separately.
+
+**To restore** (replaces all current data; the server must use the same MASTER_KEY):
+
+```
+./scripts/restore.sh ../backups/landed-2026-12-27-020000.tar.gz
+```
+
+It checks the file isn't damaged before changing anything, then asks you to type RESTORE. **Practise a restore once** before launch, on a test server, so you know it works.
 
 ## Updating
 

@@ -10,5 +10,6 @@
     "page1/applicantCitizenship": "p.citizenship",
     "page1/applicantStatus": "a.status"
   },
-  "left": "the client file number, the yes/no questions and the factors you want considered, the people you live with, your family in and outside Canada, the written answers explaining your humanitarian and compassionate reasons, establishment, best interests of any child and finances, and the signature."
+  "left": "the client file number, the yes/no questions and the factors you want considered, the people you live with, your family in and outside Canada, the written answers explaining your humanitarian and compassionate reasons, establishment, best interests of any child and finances, and the signature.",
+  "left_fr": "le numéro de dossier du client, les questions par oui ou non et les facteurs que vous voulez faire prendre en compte, les personnes avec qui vous vivez, votre famille au Canada et à l’étranger, les réponses écrites qui expliquent vos motifs d’ordre humanitaire, votre établissement, l’intérêt supérieur de tout enfant et votre situation financière, ainsi que la signature."
 }

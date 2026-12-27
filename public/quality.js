@@ -5,6 +5,8 @@
 // Sharpness is the variance of the Laplacian (edge strength) on a grey,
 // downscaled copy: sharp text has strong edges, a blurry photo has weak ones.
 
+import { t } from '/shared/i18n.js';
+
 const MAX = 1000; // analyse at most this many pixels wide, so phones stay fast
 
 // Tuned on test photos: sharp ≈ 600–1500, 1px blur ≈ 100, 2px blur ≈ 10. Only clearly blurry photos are flagged.
@@ -40,5 +42,9 @@ export async function checkPhoto(file) {
   else if (brightness > LIMITS.bright) issues.push('washed out');
   if (sharpness < LIMITS.blur) issues.push('blurry');
   bmp.close?.();
-  return { ok: !issues.length, issues, sharpness: Math.round(sharpness), brightness: Math.round(brightness), width: W, height: H };
+  // issues: stable English codes ('too small', 'too dark', 'washed out', 'blurry'); labels: the same, translated for display.
+  return { ok: !issues.length, issues, labels: issues.map(i => t(i)), sharpness: Math.round(sharpness), brightness: Math.round(brightness), width: W, height: H };
 }
+
+/** The warning shown to the consultant for one photo, in the current language: "IMG_1.jpg looks blurry and too dark". */
+export const photoWarning = (fileName, check) => t('{file} looks {problems}', { file: fileName, problems: (check?.issues || []).map(i => t(i)).join(` ${t('and')} `) });

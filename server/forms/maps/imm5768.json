@@ -6,5 +6,6 @@
     "page1/a1to6/yourFamilyName": "p.family",
     "page1/a1to6/yourGivenName": "p.given"
   },
-  "left": "whether a spouse or partner is co-signing and their details, the family-size counts and the names and dates of birth of everyone counted, the consents and SIN, employment status, and the income for each of the three tax years (from the notices of assessment)."
+  "left": "whether a spouse or partner is co-signing and their details, the family-size counts and the names and dates of birth of everyone counted, the consents and SIN, employment status, and the income for each of the three tax years (from the notices of assessment).",
+  "left_fr": "si un époux ou conjoint cosigne et ses renseignements, le nombre de membres de la famille ainsi que les noms et dates de naissance de toutes les personnes comptées, les consentements et le NAS, la situation d’emploi et le revenu pour chacune des trois années d’imposition (selon les avis de cotisation)."
 }

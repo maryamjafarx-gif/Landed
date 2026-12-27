@@ -3,8 +3,9 @@
 // to the server log instead of sent, so development works without a provider.
 import nodemailer from 'nodemailer';
 import { config } from '../config.js';
-import { q } from '../db.js';
+import { q, one } from '../db.js';
 import { enc, uuid } from './crypto.js';
+import { t } from '../../public/shared/i18n.js';
 
 let transport;
 const getTransport = () => transport ||= nodemailer.createTransport({
@@ -12,7 +13,13 @@ const getTransport = () => transport ||= nodemailer.createTransport({
   auth: config.mail.user ? { user: config.mail.user, pass: config.mail.pass } : undefined,
 });
 export const mailConfigured = () => !!config.mail.host;
-export const sentLog = []; // last emails, for tests and development
+export const sentLog = [];
+
+/** A Landed user's language for emails ('en' or 'fr'), by user id or email address. Anyone else gets English. */
+export async function userLang({ id, email } = {}) {
+  const u = id ? await one('SELECT lang FROM users WHERE id=$1', [id]) : email ? await one('SELECT lang FROM users WHERE email=$1', [String(email).toLowerCase()]) : null;
+  return u?.lang === 'fr' ? 'fr' : 'en';
+} // last emails, for tests and development
 
 const escapeHtml = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -39,7 +46,7 @@ export async function sendMail({ to, subject, html, text, attachments, firmId = 
   sentLog.unshift({ to, subject, text, html, attachments: (attachments || []).map(a => a.filename), status });
   sentLog.length = Math.min(sentLog.length, 50);
   await q('INSERT INTO email_outbox(id,firm_id,to_enc,subject_enc,status,error) VALUES ($1,$2,$3,$4,$5,$6)', [id, firmId, enc(to), enc(subject), status, error]);
-  if (status === 'failed') throw Object.assign(new Error('Email could not be sent: ' + error), { status: 502, expose: true });
+  if (status === 'failed') throw Object.assign(new Error(t('Email could not be sent: {error}', { error })), { status: 502, expose: true });
   return status;
 }
 

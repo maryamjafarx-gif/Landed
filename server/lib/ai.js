@@ -5,8 +5,9 @@ import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { z } from 'zod';
 import { config } from '../config.js';
 import { parseTD3 } from './mrz.js';
-import { A, PL, KIND, MARITAL, cleanInput, formatUci } from '../../public/shared/rules.js';
+import { A, A_EN, PL, KIND, MARITAL, cleanInput, formatUci } from '../../public/shared/rules.js';
 import { canonicalCountry } from '../../public/shared/countries.js';
+import { t } from '../../public/shared/i18n.js';
 
 let client;
 const getClient = () => client ||= new Anthropic({ apiKey: config.ai.apiKey, maxRetries: 2, timeout: 120_000 });
@@ -54,7 +55,8 @@ export async function readDocument({ buf, mime, docType, applicationName, appKey
   if (!aiConfigured()) throw fail('AI reading is not configured. Add ANTHROPIC_API_KEY or OPENROUTER_API_KEY on the server.', 503);
   const kind = MEDIA[mime];
   if (!kind) throw fail('This file type cannot be read by AI.', 415);
-  const appList = appKeys.map(k => `"${k}": ${A[k][0]}${A[k][1] === 'date' ? ' (YYYY-MM-DD)' : ''}`).join('; ') || 'none';
+  // The prompt is always English (A_EN), whatever language the request is in.
+  const appList = appKeys.map(k => `"${k}": ${A_EN[k]}${A[k][1] === 'date' ? ' (YYYY-MM-DD)' : ''}`).join('; ') || 'none';
   const text = `Application: ${applicationName}. The representative says this document is: "${docType}".\n"app" may contain only these application keys, when the document shows them: ${appList}.`;
   const out = useOpenRouter() ? await viaOpenRouter({ buf, mime, kind, text }) : await viaAnthropic({ buf, mime, kind, text });
   return postProcess(out, appKeys, docType);
@@ -140,7 +142,7 @@ export function postProcess(out, appKeys, docType = '') {
     if (!s || !PL[k]) continue;
     if (['dob', 'passportIssue', 'passportExpiry'].includes(k) && !isDate(s)) continue;
     if (k === 'sex' && !['F', 'M', 'X', 'U'].includes(s)) continue;
-    if (KIND[k]?.country) { const c = canonicalCountry(s); if (c) fields[k] = c; else unclear.push(`${PL[k]}: “${s}” isn’t in the country list — pick it by hand.`); continue; }
+    if (KIND[k]?.country) { const c = canonicalCountry(s); if (c) fields[k] = c; else unclear.push(t('{field}: “{value}” isn’t in the country list — pick it by hand.', { field: t(PL[k]), value: s })); continue; }
     if (k === 'marital') { const m = MARITAL.find(o => o.toLowerCase() === s.toLowerCase()); if (m) fields[k] = m; continue; }
     if (KIND[k]?.filter) { fields[k] = cleanInput(k, s); continue; }
     fields[k] = s;
@@ -155,13 +157,13 @@ export function postProcess(out, appKeys, docType = '') {
   if (out.mrz?.line1 && out.mrz?.line2) {
     mrz = parseTD3(out.mrz.line1, out.mrz.line2);
     if (mrz) {
-      if (!mrz.valid) unclear.push('MRZ check digits do not match — read the passport carefully.');
+      if (!mrz.valid) unclear.push(t('MRZ check digits do not match — read the passport carefully.'));
       const cmp = [['passportNo', mrz.passportNo], ['dob', mrz.dob], ['passportExpiry', mrz.passportExpiry], ['family', mrz.family], ['given', mrz.given], ['sex', mrz.sex]];
       for (const [k, m] of cmp) {
         if (!m) continue;
         if (!fields[k] && mrz.valid) fields[k] = m;
-        else if (fields[k] && fields[k].replace(/\s+/g, ' ') !== m && k !== 'family' && k !== 'given') unclear.push(`${PL[k]} differs between the printed page (${fields[k]}) and the MRZ (${m}).`);
-        else if ((k === 'family' || k === 'given') && fields[k] && !fields[k].replace(/[^A-Z]/g, '').startsWith(m.replace(/[^A-Z]/g, ''))) unclear.push(`${PL[k]} differs between the printed page and the MRZ (${m}).`);
+        else if (fields[k] && fields[k].replace(/\s+/g, ' ') !== m && k !== 'family' && k !== 'given') unclear.push(t('{field} differs between the printed page ({printed}) and the MRZ ({mrz}).', { field: t(PL[k]), printed: fields[k], mrz: m }));
+        else if ((k === 'family' || k === 'given') && fields[k] && !fields[k].replace(/[^A-Z]/g, '').startsWith(m.replace(/[^A-Z]/g, ''))) unclear.push(t('{field} differs between the printed page and the MRZ ({mrz}).', { field: t(PL[k]), mrz: m }));
       }
     }
   }
@@ -174,8 +176,10 @@ export function postProcess(out, appKeys, docType = '') {
   const readCore = isPassport ? PASSPORT_CORE.filter(k => fields[k]).length : null;
   let retake = null;
   if (quality.overall === 'unreadable' || quality.issues.includes('not_a_document') || (isPassport && readCore < Math.ceil(PASSPORT_CORE.length / 2))) {
-    const why = quality.issues.map(i => ISSUE_TEXT[i]).filter(Boolean);
-    retake = `This photo can’t be read reliably${why.length ? ': it looks ' + why.join(', ') : ''}. Please upload a clearer picture: flat, in good light, no glare, with all four corners visible.`;
+    const why = quality.issues.map(i => ISSUE_TEXT[i]).filter(Boolean).map(w => t(w));
+    retake = why.length
+      ? t('This photo can’t be read reliably: it looks {why}. Please upload a clearer picture: flat, in good light, no glare, with all four corners visible.', { why: why.join(', ') })
+      : t('This photo can’t be read reliably. Please upload a clearer picture: flat, in good light, no glare, with all four corners visible.');
   }
   return { fields, app, stamps, unclear, flagged: [...flagged], quality, retake, mrz: mrz ? { valid: mrz.valid, checks: mrz.checks } : null };
 }

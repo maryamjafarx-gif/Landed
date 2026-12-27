@@ -6,6 +6,7 @@ import { writeFile, rm, mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
+import { t } from '../../public/shared/i18n.js';
 
 const PY = process.env.PYTHON || 'python3';
 const SCRIPT = new URL('../forms/xfa.py', import.meta.url).pathname;
@@ -27,6 +28,9 @@ function run(args, input) {
   return new Promise((resolve, reject) => {
     const p = spawn(PY, [SCRIPT, ...args], { stdio: ['pipe', 'pipe', 'pipe'] });
     const out = [], err = [];
+    // A hostile or broken PDF must not tie up the server: stop the reader after 60 seconds.
+    const timer = setTimeout(() => p.kill('SIGKILL'), 60_000);
+    p.on('close', () => clearTimeout(timer));
     p.stdout.on('data', d => out.push(d)); p.stderr.on('data', d => err.push(d));
     p.on('error', e => reject(Object.assign(new Error('The form filler is not installed on this server (needs Python 3 with pypdf).'), { status: 503, expose: true, cause: e })));
     p.on('close', code => resolve({ code, out: Buffer.concat(out), err: Buffer.concat(err).toString('utf8') }));
@@ -40,7 +44,7 @@ export async function inspectForm(buf) {
   if (buf.subarray(0, 5).toString() !== '%PDF-') throw Object.assign(new Error('That file isn’t a PDF. Download the form from IRCC’s page and upload the PDF file.'), { status: 400, expose: true });
   const r = await run(['inspect'], buf);
   const info = lastJson(r.out.toString('utf8')) || lastJson(r.err);
-  if (r.code !== 0 || !info || info.error) throw Object.assign(new Error(info?.error || 'Landed couldn’t read that PDF. Download it again from IRCC and upload the file as is.'), { status: 400, expose: true });
+  if (r.code !== 0 || !info || info.error) throw Object.assign(new Error(info?.error ? t(info.error) : 'Landed couldn’t read that PDF. Download it again from IRCC and upload the file as is.'), { status: 400, expose: true });
   return info;
 }
 
@@ -48,25 +52,25 @@ export async function inspectForm(buf) {
 export async function checkUpload(buf, code) {
   const info = await inspectForm(buf);
   if (!info.xfa) throw Object.assign(new Error('This PDF isn’t IRCC’s fillable form. It may have been printed to PDF or opened and re-saved in another program. Download it again from IRCC and upload it without opening it in Preview.'), { status: 400, expose: true });
-  if (info.code !== code) throw Object.assign(new Error(`This is ${info.code || 'a different form'}, not ${code}. Check you downloaded the right form.`), { status: 400, expose: true });
+  if (info.code !== code) throw Object.assign(new Error(info.code ? t('This is {found}, not {code}. Check you downloaded the right form.', { found: info.code, code }) : t('This is a different form, not {code}. Check you downloaded the right form.', { code })), { status: 400, expose: true });
   return { ...info, sha256: createHash('sha256').update(buf).digest('hex') };
 }
 
 /** Try to download the current blank form straight from IRCC. Returns {buf, url, version} or throws. */
 export async function fetchFromIrcc(code, { fetchImpl = fetch, timeoutMs = 30000 } = {}) {
   const page = pageFor(code);
-  if (process.env.FORMS_AUTO_FETCH === 'false') throw Object.assign(new Error(`Automatic downloads from IRCC are turned off on this server.`), { status: 502, expose: true, blocked: true });
+  if (process.env.FORMS_AUTO_FETCH === 'false') throw Object.assign(new Error('Automatic downloads from IRCC are turned off on this server.'), { status: 502, expose: true, blocked: true });
   const get = async url => {
     const ac = new AbortController(); const t = setTimeout(() => ac.abort(), timeoutMs);
     try { const res = await fetchImpl(url, { signal: ac.signal, headers: { 'user-agent': 'Mozilla/5.0 (compatible; Landed form library)' } }); if (!res.ok) throw new Error(`HTTP ${res.status}`); return res; } finally { clearTimeout(t); }
   };
   let html;
-  try { html = await (await get(page)).text(); } catch (e) { throw Object.assign(new Error(`IRCC’s website didn’t let Landed download ${code} automatically.`), { status: 502, expose: true, blocked: true, cause: e }); }
+  try { html = await (await get(page)).text(); } catch (e) { throw Object.assign(new Error(t('IRCC’s website didn’t let Landed download {code} automatically.', { code })), { status: 502, expose: true, blocked: true, cause: e }); }
   const href = (html.match(/href="([^"]+\/kits\/forms\/[^"]+e\.pdf)"/i) || [])[1];
-  if (!href) throw Object.assign(new Error(`Couldn’t find the PDF link on IRCC’s page for ${code}.`), { status: 502, expose: true, blocked: true });
+  if (!href) throw Object.assign(new Error(t('Couldn’t find the PDF link on IRCC’s page for {code}.', { code })), { status: 502, expose: true, blocked: true });
   const url = new URL(href, BASE).toString();
   let buf;
-  try { buf = Buffer.from(await (await get(url)).arrayBuffer()); } catch (e) { throw Object.assign(new Error(`IRCC’s website didn’t let Landed download ${code} automatically.`), { status: 502, expose: true, blocked: true, cause: e }); }
+  try { buf = Buffer.from(await (await get(url)).arrayBuffer()); } catch (e) { throw Object.assign(new Error(t('IRCC’s website didn’t let Landed download {code} automatically.', { code })), { status: 502, expose: true, blocked: true, cause: e }); }
   const version = (url.match(/\/(\d{2}-\d{2}-\d{4})\//) || [])[1] || null;
   return { buf, url, version };
 }
@@ -84,7 +88,7 @@ export async function fillForm(blank, values) {
     await writeFile(vf, JSON.stringify(values), { mode: 0o600 });
     const r = await run(['fill', vf], blank);
     const report = lastJson(r.err);
-    if (r.code !== 0 || !r.out.length) throw Object.assign(new Error(report?.error || 'Landed couldn’t fill this form.'), { status: 422, expose: true });
+    if (r.code !== 0 || !r.out.length) throw Object.assign(new Error(report?.error ? t(report.error) : 'Landed couldn’t fill this form.'), { status: 422, expose: true });
     return { buf: r.out, report };
   } finally { await rm(dir, { recursive: true, force: true }); }
 }

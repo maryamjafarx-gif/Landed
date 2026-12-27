@@ -37,5 +37,6 @@
     "Page3/DetailsOfVisit/PurposeRow1/Funds/Funds": "a.funds",
     "Page3/Occupation/OccupationRow1/Occupation/Occupation": "p.occupation"
   },
-  "left": "mailing address and phone (IRCC splits them into parts), purpose of visit, contacts in Canada, education, work history beyond the current job, and the background questions."
+  "left": "mailing address and phone (IRCC splits them into parts), purpose of visit, contacts in Canada, education, work history beyond the current job, and the background questions.",
+  "left_fr": "l’adresse postale et le téléphone (IRCC les divise en plusieurs champs), le but de la visite, les contacts au Canada, les études, les antécédents professionnels au-delà de l’emploi actuel et les questions sur les antécédents."
 }

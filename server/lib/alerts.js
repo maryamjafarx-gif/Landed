@@ -7,7 +7,8 @@ import { config } from '../config.js';
 import { one, many, q } from '../db.js';
 import { enc, dec, sha256 } from './crypto.js';
 import { audit, verifyChain } from './audit.js';
-import { sendMail, layout } from './email.js';
+import { sendMail, layout, userLang } from './email.js';
+import { t, lang, locale, withLang } from '../../public/shared/i18n.js';
 
 const SEV_LABEL = { low: 'Notice', medium: 'Security notice', high: 'Security alert', critical: 'URGENT security alert' };
 
@@ -27,13 +28,19 @@ export async function securityAlert({ firmId = null, userId = null, kind, severi
   if (['high', 'critical'].includes(severity)) for (const a of config.alertEmails) to.add(a);
   if (!to.size) { console.warn(`[security] ${severity}: ${title} — ${detail}`); return; }
 
-  const when = new Date().toUTCString();
-  const paras = [detail, `When: ${when}${ip ? ` · IP address: ${ip}` : ''}`,
-    'If this was you or someone on your team, you can ignore this email.',
-    'If it wasn’t: change your password now, turn on 2-step verification, and check the Security page in Landed. If you think client data was exposed, follow the steps in your breach plan (docs/INCIDENT_RESPONSE.md) and contact your lawyer.'];
-  const subject = `${SEV_LABEL[severity] || 'Security notice'}: ${title}`;
+  // Stored in English; each email is written in its recipient's language (Landed users: their setting).
+  const at = new Date();
   for (const addr of to) {
-    await sendMail({ firmId, to: addr, subject, text: paras.join('\n\n') + `\n\n${config.appUrl}/#security`, html: layout({ heading: title, paras, button: { label: 'Open the Security page', url: `${config.appUrl}/#security` } }) })
+    const mail = withLang(await userLang({ email: addr }), () => {
+      const tt = t(title), dd = t(detail);
+      const when = at.toLocaleString(locale(), { dateStyle: 'full', timeStyle: 'long', timeZone: 'UTC' });
+      const paras = [dd, ip ? t('When: {when} · IP address: {ip}', { when, ip }) : t('When: {when}', { when }),
+        t('If this was you or someone on your team, you can ignore this email.'),
+        t('If it wasn’t: change your password now, turn on 2-step verification, and check the Security page in Landed. If you think client data was exposed, follow the steps in your breach plan (docs/INCIDENT_RESPONSE.md) and contact your lawyer.')];
+      const subject = `${t(SEV_LABEL[severity] || 'Security notice')}${lang() === 'fr' ? '\u00A0: ' : ': '}${tt}`;
+      return { subject, text: paras.join('\n\n') + `\n\n${config.appUrl}/#security`, html: layout({ heading: tt, paras, button: { label: t('Open the Security page'), url: `${config.appUrl}/#security` } }) };
+    });
+    await sendMail({ firmId, to: addr, ...mail })
       .catch(e => console.error('[security] alert email failed:', e.message));
   }
 }
@@ -89,7 +96,8 @@ export async function recentEvents(user) {
   const rows = user.role === 'owner'
     ? await many('SELECT e.*, u.email FROM security_events e LEFT JOIN users u ON u.id=e.user_id WHERE e.firm_id=$1 ORDER BY e.id DESC LIMIT 100', [user.firmId])
     : await many('SELECT e.*, u.email FROM security_events e LEFT JOIN users u ON u.id=e.user_id WHERE e.user_id=$1 ORDER BY e.id DESC LIMIT 100', [user.id]);
-  return rows.map(r => ({ at: r.created_at, kind: r.kind, severity: r.severity, title: r.title, detail: dec(r.detail_enc), ip: r.ip, who: r.email, emailed: r.emailed }));
+  // Stored in English; shown in the reader's language (titles from the dictionary, details through its patterns).
+  return rows.map(r => ({ at: r.created_at, kind: r.kind, severity: r.severity, title: t(r.title), detail: t(dec(r.detail_enc)), ip: r.ip, who: r.email, emailed: r.emailed }));
 }
 
 export function startSecurityJobs() {

@@ -10,5 +10,6 @@
     "page1/givenNamePartner": "pa.given",
     "page1/DOBPartner": "pa.dob"
   },
-  "left": "client ID numbers, and everything after the names: the sponsor's and the applicant's employment, education, addresses, previous relationships, children and family, the relationship history (first meeting, cohabitation, visits, communication, marriage or ceremony details), the questions, and the signatures."
+  "left": "client ID numbers, and everything after the names: the sponsor's and the applicant's employment, education, addresses, previous relationships, children and family, the relationship history (first meeting, cohabitation, visits, communication, marriage or ceremony details), the questions, and the signatures.",
+  "left_fr": "les numéros d’identification de client, et tout ce qui suit les noms : l’emploi, les études, les adresses, les relations antérieures, les enfants et la famille du répondant et du demandeur, l’historique de la relation (première rencontre, cohabitation, visites, communication, détails du mariage ou de la cérémonie), les questions et les signatures."
 }

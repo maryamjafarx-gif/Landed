@@ -8,6 +8,7 @@ import { one, many, q, tx } from '../db.js';
 import { enc, dec, encJSON, decJSON, uuid, randomToken, sha256 } from '../lib/crypto.js';
 import { hashPassword, verifyPassword, dummyVerify, passwordProblem, createSession, destroySession, requireAuth, requireOwner, loadSession, acceptTerms } from '../lib/auth.js';
 import { TERMS_VERSION, legalDoc } from '../lib/legal.js';
+import { t, lang, normLang, withLang } from '../../public/shared/i18n.js';
 import { summary as billingSummary, trialEnd } from '../lib/billing.js';
 import { audit } from '../lib/audit.js';
 import { securityAlert, checkNewDevice, recentEvents } from '../lib/alerts.js';
@@ -24,7 +25,7 @@ const str = (max = 300) => z.string().trim().max(max);
 async function me(userId, csrf) {
   const u = await one('SELECT u.*, f.name_enc, f.sub_status, f.trial_ends_at, f.sub_cancel_at, f.sub_renews_at, f.sub_price_id, f.sub_customer_id FROM users u JOIN firms f ON f.id=u.firm_id WHERE u.id=$1', [userId]);
   return {
-    user: { id: u.id, email: u.email, role: u.role, totp: u.totp_enabled },
+    user: { id: u.id, email: u.email, role: u.role, totp: u.totp_enabled, lang: u.lang },
     firm: { id: u.firm_id, name: dec(u.name_enc) },
     rep: { role: ROLES[0], name: '', lic: '', firm: '', addr: '', phone: '', email: '', ...decJSON(u.profile_enc, {}) },
     hasSignature: !!u.signature_enc,
@@ -61,6 +62,7 @@ r.post('/auth/login', async (req, res) => {
   const u = await one('SELECT * FROM users WHERE email=$1', [b.email]);
   if (!u) { await dummyVerify(b.password); throw fail(401, 'Email or password is incorrect.'); }
   if (u.disabled) throw fail(403, 'This account has been turned off by your firm.');
+  if ((await one('SELECT closed_at FROM firms WHERE id=$1', [u.firm_id]))?.closed_at) { await dummyVerify(b.password); throw fail(403, 'This firm’s Landed account has been closed.'); }
   if (u.locked_until && new Date(u.locked_until) > new Date()) throw fail(429, 'Too many attempts. Try again in 15 minutes, or reset your password.');
   if (!(await verifyPassword(u.password_hash, b.password))) {
     const n = u.failed_logins + 1;
@@ -108,12 +110,18 @@ r.post('/auth/logout', async (req, res) => { await destroySession(req, res); res
 /* ---------- password reset ---------- */
 r.post('/auth/forgot', async (req, res) => {
   const b = parse(z.object({ email }), req.body);
-  const u = await one('SELECT id, firm_id, email FROM users WHERE email=$1 AND NOT disabled', [b.email]);
+  const u = await one('SELECT id, firm_id, email, lang FROM users WHERE email=$1 AND NOT disabled', [b.email]);
   if (u) {
-    const t = randomToken();
-    await q("INSERT INTO password_resets(token_hash,user_id,expires_at) VALUES ($1,$2, now() + interval '1 hour')", [sha256(t), u.id]);
-    const url = `${config.appUrl}/#reset=${t}`;
-    await sendMail({ firmId: u.firm_id, to: u.email, subject: 'Reset your Landed password', text: `Reset your password: ${url}\nThis link expires in 1 hour. If you didn't ask for this, ignore this email.`, html: layout({ heading: 'Reset your password', paras: ['Someone asked to reset the password for your Landed account. If it was you, use the button below. The link expires in 1 hour.'], button: { label: 'Choose a new password', url }, foot: 'If you didn’t ask for this, you can ignore this email.' }) }).catch(() => {});
+    const tok = randomToken();
+    await q("INSERT INTO password_resets(token_hash,user_id,expires_at) VALUES ($1,$2, now() + interval '1 hour')", [sha256(tok), u.id]);
+    const url = `${config.appUrl}/#reset=${tok}`;
+    // In the account's own language, not the language of whoever asked.
+    const mail = withLang(u.lang, () => ({
+      subject: t('Reset your Landed password'),
+      text: t('Reset your password: {url}\nThis link expires in 1 hour. If you didn\'t ask for this, ignore this email.', { url }),
+      html: layout({ heading: t('Reset your password'), paras: [t('Someone asked to reset the password for your Landed account. If it was you, use the button below. The link expires in 1 hour.')], button: { label: t('Choose a new password'), url }, foot: t('If you didn’t ask for this, you can ignore this email.') }),
+    }));
+    await sendMail({ firmId: u.firm_id, to: u.email, ...mail }).catch(() => {});
     await audit({ firmId: u.firm_id, userId: u.id, action: 'auth.reset_requested', detail: `Password reset requested for ${u.email}`, ip: req.ip });
   }
   res.json({ ok: true }); // same reply whether or not the account exists
@@ -162,6 +170,11 @@ r.post('/auth/accept-invite', async (req, res) => {
 /* ---------- signed-in user ---------- */
 const auth = requireAuth();
 r.get('/me', auth, async (req, res) => res.json(await me(req.user.id, req.csrf)));
+r.put('/me/lang', auth, async (req, res) => {
+  const b = parse(z.object({ lang: z.enum(['en', 'fr']) }), req.body);
+  await q('UPDATE users SET lang=$2 WHERE id=$1', [req.user.id, b.lang]);
+  res.json({ ok: true });
+});
 r.post('/me/accept-terms', auth, async (req, res) => {
   await tx(async c => {
     await acceptTerms(c, req.user.id, req);
@@ -171,7 +184,7 @@ r.post('/me/accept-terms', auth, async (req, res) => {
 });
 /* Public: the Terms of Service and Privacy Policy. */
 r.get('/legal/:doc', (req, res) => {
-  const d = legalDoc(req.params.doc, req.query.lang === 'fr' ? 'fr' : 'en');
+  const d = legalDoc(req.params.doc, normLang(req.query.lang || lang()));
   if (!d) throw fail(404, 'Not found.');
   res.set('Cache-Control', 'public, max-age=300').json(d);
 });
@@ -198,7 +211,7 @@ r.put('/me/signature', auth, async (req, res) => {
 r.post('/me/password', auth, async (req, res) => {
   const b = parse(z.object({ current: z.string(), password: z.string() }), req.body);
   const u = await one('SELECT * FROM users WHERE id=$1', [req.user.id]);
-  if (!(await verifyPassword(u.password_hash, b.current))) throw fail(401, 'Current password is incorrect.');
+  if (!(await verifyPassword(u.password_hash, b.current))) throw fail(400, 'Current password is incorrect.');
   const pp = passwordProblem(b.password, u.email); if (pp) throw fail(400, pp);
   await q('UPDATE users SET password_hash=$2 WHERE id=$1', [u.id, await hashPassword(b.password)]);
   await q('DELETE FROM sessions WHERE user_id=$1 AND id_hash<>$2', [u.id, req.sessionId]);
@@ -224,7 +237,7 @@ r.post('/me/totp/enable', auth, async (req, res) => {
 r.post('/me/totp/disable', auth, async (req, res) => {
   const b = parse(z.object({ password: z.string() }), req.body);
   const u = await one('SELECT * FROM users WHERE id=$1', [req.user.id]);
-  if (!(await verifyPassword(u.password_hash, b.password))) throw fail(401, 'Password is incorrect.');
+  if (!(await verifyPassword(u.password_hash, b.password))) throw fail(400, 'Password is incorrect.');
   await q('UPDATE users SET totp_enabled=false, totp_secret_enc=NULL WHERE id=$1', [u.id]);
   await audit({ firmId: u.firm_id, userId: u.id, action: 'auth.totp_disabled', detail: '2-step verification turned off', ip: req.ip });
   if (u.totp_enabled) await securityAlert({ firmId: u.firm_id, userId: u.id, kind: 'totp_disabled', severity: 'high', title: '2-step verification was turned off', detail: `2-step verification was turned off for ${u.email}. The account is now protected by its password only.`, ip: req.ip });
@@ -240,11 +253,12 @@ r.get('/team', auth, async (req, res) => {
 r.post('/team/invite', auth, requireOwner, async (req, res) => {
   const b = parse(z.object({ email }), req.body);
   if (await one('SELECT 1 FROM users WHERE email=$1', [b.email])) throw fail(409, 'That person already has a Landed account.');
-  const t = randomToken();
-  await q("INSERT INTO invites(token_hash,firm_id,email,invited_by,expires_at) VALUES ($1,$2,$3,$4, now() + interval '7 days')", [sha256(t), req.user.firmId, b.email, req.user.id]);
+  const tok = randomToken();
+  await q("INSERT INTO invites(token_hash,firm_id,email,invited_by,expires_at) VALUES ($1,$2,$3,$4, now() + interval '7 days')", [sha256(tok), req.user.firmId, b.email, req.user.id]);
   const firm = dec((await one('SELECT name_enc FROM firms WHERE id=$1', [req.user.firmId])).name_enc);
-  const url = `${config.appUrl}/#invite=${t}`;
-  await sendMail({ firmId: req.user.firmId, to: b.email, subject: `You're invited to ${firm} on Landed`, text: `Join ${firm} on Landed: ${url}\nThe link expires in 7 days.`, html: layout({ heading: `Join ${firm} on Landed`, paras: [`${req.user.email} invited you to prepare IRCC applications with ${firm}.`], button: { label: 'Accept invitation', url }, foot: 'The link expires in 7 days.' }) });
+  const url = `${config.appUrl}/#invite=${tok}`;
+  // The invitee has no account yet, so the invitation goes out in the inviter's language.
+  await sendMail({ firmId: req.user.firmId, to: b.email, subject: t('You’re invited to {firm} on Landed', { firm }), text: t('Join {firm} on Landed: {url}\nThe link expires in 7 days.', { firm, url }), html: layout({ heading: t('Join {firm} on Landed', { firm }), paras: [t('{email} invited you to prepare IRCC applications with {firm}.', { email: req.user.email, firm })], button: { label: t('Accept invitation'), url }, foot: t('The link expires in 7 days.') }) });
   await audit({ firmId: req.user.firmId, userId: req.user.id, action: 'team.invited', detail: `Invited ${b.email}`, ip: req.ip });
   await securityAlert({ firmId: req.user.firmId, userId: req.user.id, kind: 'team_invited', severity: 'low', title: 'New team member invited', detail: `${req.user.email} invited ${b.email} to the firm. They will see all client files once they join.`, ip: req.ip, email: false });
   res.status(201).json({ ok: true, ...(showLinks() ? { devLink: url } : {}) });
@@ -261,5 +275,27 @@ r.post('/team/:id/disable', auth, requireOwner, async (req, res) => {
 /* ---------- security page ---------- */
 r.get('/security/events', auth, async (req, res) => res.json({ events: await recentEvents(req.user) }));
 r.get('/security/watch', auth, requireOwner, async (req, res) => res.json({ pages: await watchStatus(), alertsTo: config.alertEmails.length > 0 }));
+
+/* ---------- closing the firm's account ---------- */
+r.post('/firm/close', auth, requireOwner, async (req, res) => {
+  const b = parse(z.object({ password: z.string().max(200), confirm: z.string().max(200) }), req.body);
+  const u = await one('SELECT u.password_hash, f.sub_status, f.sub_cancel_at FROM users u JOIN firms f ON f.id=u.firm_id WHERE u.id=$1', [req.user.id]);
+  if (!(await verifyPassword(u.password_hash, b.password))) throw fail(400, 'That password is incorrect.');
+  if (b.confirm.trim() !== 'CLOSE') throw fail(400, 'Type CLOSE in capital letters to confirm.');
+  if (config.billing.enabled && ['active', 'trialing', 'past_due', 'paused'].includes(u.sub_status) && !u.sub_cancel_at) {
+    throw fail(409, 'Cancel your subscription on the Billing page first, so you are not charged again.');
+  }
+  await q('UPDATE firms SET closed_at=now() WHERE id=$1', [req.user.firmId]);
+  await q('DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE firm_id=$1)', [req.user.firmId]);
+  await audit({ firmId: req.user.firmId, userId: req.user.id, action: 'firm.closed', detail: `Firm account closed by the owner. All data will be deleted after ${config.purgeDays} days.`, ip: req.ip });
+  await sendMail({
+    firmId: req.user.firmId, to: req.user.email,
+    subject: t('Your Landed account is closed'),
+    text: t('Your firm’s Landed account was closed. Everyone has been signed out. All client files and documents will be permanently deleted in {n} days. If this was a mistake, reply to this email before then.', { n: config.purgeDays }),
+    html: layout({ heading: t('Your Landed account is closed'), paras: [t('Your firm’s Landed account was closed. Everyone has been signed out. All client files and documents will be permanently deleted in {n} days. If this was a mistake, reply to this email before then.', { n: config.purgeDays })] }),
+  }).catch(() => {});
+  await destroySession(req, res);
+  res.json({ ok: true, purgeDays: config.purgeDays });
+});
 
 export default r;

@@ -9,5 +9,6 @@
     "page1/SectionA/Applicant/AppAddress": "p.address",
     "page1/SectionA/Applicant/AppOccupation": "p.occupation"
   },
-  "left": "the type of application, the applicant’s marital status (the form splits “Married” into physically present or not), the spouse, parents, children and brothers and sisters, whether each will accompany the applicant, and the signatures and dates."
+  "left": "the type of application, the applicant’s marital status (the form splits “Married” into physically present or not), the spouse, parents, children and brothers and sisters, whether each will accompany the applicant, and the signatures and dates.",
+  "left_fr": "le type de demande, l’état matrimonial du demandeur (le formulaire divise « Marié » selon que l’époux était physiquement présent ou non), l’époux ou le conjoint, les parents, les enfants et les frères et sœurs, si chacun accompagnera le demandeur, ainsi que les signatures et les dates."
 }

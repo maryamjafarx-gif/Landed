@@ -7,5 +7,6 @@
     "page1/givenName": "p.given",
     "page1/birthDate3": "p.dob"
   },
-  "left": "whether you are the principal applicant or a family member, your name in your native script, your parents' details, the background questions, education, personal history, memberships, government positions, military service, addresses for the past ten years, and the signatures and declaration."
+  "left": "whether you are the principal applicant or a family member, your name in your native script, your parents' details, the background questions, education, personal history, memberships, government positions, military service, addresses for the past ten years, and the signatures and declaration.",
+  "left_fr": "si vous êtes le demandeur principal ou un membre de la famille, votre nom dans votre écriture d’origine, les renseignements sur vos parents, les questions sur les antécédents, les études, les antécédents personnels, les adhésions à des organisations, les fonctions au sein d’un gouvernement, le service militaire, les adresses des dix dernières années, ainsi que les signatures et la déclaration."
 }

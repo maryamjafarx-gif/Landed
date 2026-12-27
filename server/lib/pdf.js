@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PDFDocument, rgb } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
+import { t, lang as currentLang, withLang, normLang } from '../../public/shared/i18n.js';
 
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'fonts');
 const REG = fs.readFileSync(path.join(dir, 'DejaVuSans.ttf'));
@@ -16,9 +17,17 @@ const safe = s => Array.from(String(s ?? '')).map(ch => (ch === '\n' || glyphs.h
 const INK = rgb(0.04, 0.08, 0.19), MUTE = rgb(0.34, 0.38, 0.48), BAND = rgb(0.04, 0.12, 0.29), LINE = rgb(0.85, 0.87, 0.91);
 const W = 612, H = 792, M = 54;
 
+/**
+ * Text for one document in one language. Documents for a client are in the client's language
+ * (French or English); documents for the consultant are in the language of their request.
+ * withLang is synchronous, so each string is translated on its own inside the async PDF code.
+ */
+const translator = l => { const want = normLang(l || currentLang()); return (s, vars) => withLang(want, () => t(s, vars)); };
+
 class Writer {
-  static async create(title) {
+  static async create(title, T = translator()) {
     const w = new Writer();
+    w.T = T;
     w.doc = await PDFDocument.create();
     w.doc.registerFontkit(fontkit);
     w.doc.setTitle(title); w.doc.setProducer('Landed'); w.doc.setCreator('Landed');
@@ -95,57 +104,64 @@ class Writer {
   }
   footer() {
     const pages = this.doc.getPages();
-    pages.forEach((p, i) => p.drawText(`Page ${i + 1} of ${pages.length}`, { x: W - M - 60, y: 28, size: 8, font: this.f, color: MUTE }));
+    pages.forEach((p, i) => p.drawText(this.T('Page {n} of {total}', { n: i + 1, total: pages.length }), { x: W - M - 70, y: 28, size: 8, font: this.f, color: MUTE }));
   }
   async save() { this.footer(); return Buffer.from(await this.doc.save()); }
 }
 
 const iso = d => new Date(d).toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
 
-/** Render the documents a signer saw, with their signature, plus a certificate page. */
-export async function signedPacketPdf(snap, s) {
-  const w = await Writer.create(`Signed documents — ${snap.signer}`);
+/**
+ * Render the documents a signer saw, with their signature, plus a certificate page.
+ * lang: the language the documents were sent in (the snapshot itself is already in it).
+ */
+export async function signedPacketPdf(snap, s, lang) {
+  const T = translator(lang);
+  const w = await Writer.create(T('Signed documents — {name}', { name: snap.signer }), T);
   w.h(`${snap.application} · ${snap.where}`, 17);
-  w.text(`Signer: ${snap.signer}`, { color: MUTE, gap: 2 });
-  w.text(`Representative: ${snap.rep.name} (${snap.rep.role}, licence ${snap.rep.lic}), ${snap.rep.firm}`, { color: MUTE });
+  w.text(T('Signer: {name}', { name: snap.signer }), { color: MUTE, gap: 2 });
+  w.text(T('Representative: {name} ({role}, licence {lic}), {firm}', { name: snap.rep.name, role: T(snap.rep.role), lic: snap.rep.lic, firm: snap.rep.firm }), { color: MUTE });
   for (const d of snap.docs) {
     w.rule();
-    w.h(`${d.code} · ${d.title}`, 13);
+    w.h(`${d.label || d.code} · ${d.title}`, 13);
     if (d.sections) for (const sct of d.sections) { w.text(sct.h, { bold: true, gap: 1 }); w.text(sct.p); }
     else { w.table(d.fields); if (d.note) w.text(d.note); }
-    if (s.signature) await w.image(s.signature, { label: `Signed electronically by ${s.signedName} on ${iso(s.signedAt)}` });
-    if (d.repSigned && s.repSignature) await w.image(s.repSignature, { label: `Representative: ${snap.rep.name}, signed ${iso(d.repSigned)}` });
+    if (s.signature) await w.image(s.signature, { label: T('Signed electronically by {name} on {date}', { name: s.signedName, date: iso(s.signedAt) }) });
+    if (d.repSigned && s.repSignature) await w.image(s.repSignature, { label: T('Representative: {name}, signed {date}', { name: snap.rep.name, date: iso(d.repSigned) }) });
   }
   w.newPage();
-  w.h('Certificate of completion', 17);
+  w.h(T('Certificate of completion'), 17);
   w.table([
-    ['Signer name (as typed)', s.signedName], ['Signer email', s.email], ['Signed at', s.signedAt ? iso(s.signedAt) : 'Not signed'],
-    ['Link sent at', iso(s.sentAt)], ['First viewed at', s.viewedAt ? iso(s.viewedAt) : '—'],
-    ['IP address', s.ip || '—'], ['Device / browser', s.ua || '—'],
-    ['Documents', snap.docs.map(d => d.code).join(', ')],
-    ['Content fingerprint (SHA-256)', s.snapshotHash],
+    [T('Signer name (as typed)'), s.signedName], [T('Signer email'), s.email], [T('Signed at'), s.signedAt ? iso(s.signedAt) : T('Not signed')],
+    [T('Link sent at'), iso(s.sentAt)], [T('First viewed at'), s.viewedAt ? iso(s.viewedAt) : '—'],
+    [T('IP address'), s.ip || '—'], [T('Device / browser'), s.ua || '—'],
+    [T('Documents'), snap.docs.map(d => d.label || d.code).join(', ')],
+    [T('Content fingerprint (SHA-256)'), s.snapshotHash],
   ]);
-  w.text(`Declaration accepted: “${snap.declaration}”`);
-  w.text('The fingerprint is computed over exactly what the signer was shown. Any later change to the file produces a different fingerprint, and Landed asks for a new signature.', { size: 9, color: MUTE });
+  w.text(T('Declaration accepted: “{text}”', { text: snap.declaration }));
+  w.text(T('The fingerprint is computed over exactly what the signer was shown. Any later change to the file produces a different fingerprint, and Landed asks for a new signature.'), { size: 9, color: MUTE });
   return w.save();
 }
 
-/** One fill sheet per form, for the representative to enter or upload. */
-export async function formSheetPdf({ application, where, person, role, form, rows, channel, signature, signedAt }) {
-  const w = await Writer.create(`${form.code} — ${person}`);
-  w.h(`${form.code} · ${form.t}`, 16);
+/** One fill sheet per form, for the representative to enter or upload (in the representative's language). */
+export async function formSheetPdf({ application, where, person, role, form, rows, channel, signature, signedAt, lang }) {
+  const T = translator(lang);
+  const w = await Writer.create(`${form.code} — ${person}`, T);
+  w.h(`${form.code} · ${T(form.t)}`, 16);
   w.text(`${application} · ${where} · ${person} (${role})`, { color: MUTE });
-  w.text(channel === 'portal' ? 'IRCC portal web form: enter these values in the portal. The applicant signs there by typing their full name.'
-    : channel === 'online' ? 'Online application: enter these values in the online form.'
-      : 'PDF form: transfer these values to the current official IRCC PDF, validate it, and attach the signed copy from this package.', { size: 9.5, color: MUTE });
+  w.text(channel === 'portal' ? T('IRCC portal web form: enter these values in the portal. The applicant signs there by typing their full name.')
+    : channel === 'online' ? T('Online application: enter these values in the online form.')
+      : T('PDF form: transfer these values to the current official IRCC PDF, validate it, and attach the signed copy from this package.'), { size: 9.5, color: MUTE });
   w.rule();
   w.table(rows);
-  if (signature) await w.image(signature, { label: `Signed electronically ${iso(signedAt)} — see the signed packet for the certificate.` });
+  if (signature) await w.image(signature, { label: T('Signed electronically {date} — see the signed packet for the certificate.', { date: iso(signedAt) }) });
   return w.save();
 }
 
-export async function auditPdf(title, entries) {
-  const w = await Writer.create(title);
+/** Audit trail export. The entries are the stored audit records (kept in English, as written). */
+export async function auditPdf(title, entries, lang) {
+  const T = translator(lang);
+  const w = await Writer.create(title, T);
   w.h(title, 15);
   w.table(entries.map(e => [iso(e.t), `${e.m}${e.ip ? ` (${e.ip})` : ''}`]), 150);
   return w.save();

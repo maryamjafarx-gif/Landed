@@ -12,12 +12,14 @@ import * as storage from '../lib/storage.js';
 import { sendMail, signEmail } from '../lib/email.js';
 import { readDocument } from '../lib/ai.js';
 import { formSheetPdf, auditPdf } from '../lib/pdf.js';
-import { loadFile, fileSummary, defaultData, snapshotHash, repFor } from '../lib/files.js';
+import { loadFile, fileSummary, defaultData, snapshotHash, clientSnapshot, repFor } from '../lib/files.js';
 import { fail, parse } from '../lib/http.js';
 import {
   CT, PERSON_KEYS, PL, A, LANGS, DOC_TYPES, ID, REL, ROLE, adult, pname, pv, formsFor, esign, missing, repMissing, repDocs,
-  readiness, signingSnapshot, whereTxt, appKeysFor,
+  readiness, whereTxt, appKeysFor,
 } from '../../public/shared/rules.js';
+// The application type is called `t` in several handlers, so the translator is `tr` here.
+import { t as tr, withLang, normLang } from '../../public/shared/i18n.js';
 
 const r = Router();
 r.use('/files', requireAuth());
@@ -66,7 +68,7 @@ async function createFile(req, type, where, init) {
 r.post('/files', async (req, res) => {
   const b = parse(z.object({ type: z.enum(Object.keys(CT)), where: z.enum(['in', 'out']) }), req.body);
   const t = CT[b.type];
-  if (t.w !== 'both' && t.w !== b.where) throw fail(400, `${t.n} is only for applicants ${whereTxt(t.w)}.`);
+  if (t.w !== 'both' && t.w !== b.where) throw fail(400, tr('{app} is only for applicants {where}.', { app: tr(t.n), where: tr(whereTxt(t.w)) }));
   const id = await createFile(req, b.type, b.where);
   res.status(201).json(await clientView(req.user.firmId, id));
 });
@@ -113,7 +115,7 @@ r.put('/files/:id', async (req, res) => {
   const fixed = x.people.filter(p => p.role !== 'dep');
   for (const p of fixed) {
     const n = b.people.find(q => q.id === p.id);
-    if (!n || n.role !== p.role) throw fail(400, `${ROLE[p.role]} can't be removed from this file.`);
+    if (!n || n.role !== p.role) throw fail(400, tr('{role} can’t be removed from this file.', { role: tr(ROLE[p.role]) }));
   }
   if (b.people.filter(p => p.role !== 'dep').length !== fixed.length) throw fail(400, 'Only family members can be added.');
   if (!CT[x.type].deps && b.people.some(p => p.role === 'dep')) throw fail(400, 'This application type has no family members.');
@@ -253,7 +255,7 @@ r.post('/files/:id/docs/:docId/read', async (req, res) => {
   await q("UPDATE documents SET ai_status='reading' WHERE id=$1", [d.id]);
   let out;
   try {
-    out = await readDocument({ buf: await storage.get(d.storage_key), mime: d.mime, docType: d.doc_type, applicationName: CT[x.type].n, appKeys: appKeysFor(x) });
+    out = await readDocument({ buf: await storage.get(d.storage_key), mime: d.mime, docType: d.doc_type, applicationName: withLang('en', () => CT[x.type].n) /* the AI prompt is always English */, appKeys: appKeysFor(x) });
   } catch (e) {
     await q("UPDATE documents SET ai_status='failed' WHERE id=$1", [d.id]);
     throw e;
@@ -288,10 +290,10 @@ r.post('/files/:id/docs/:docId/read', async (req, res) => {
 /* ---------- signing ---------- */
 function signProblems(x, p, rep) {
   if (!adult(p)) return 'Only adults sign. A parent or guardian signs for a minor.';
-  if (!pv(p, 'email')) return `Add an email for ${pname(p)} first.`;
+  if (!pv(p, 'email')) return tr('Add an email for {name} first.', { name: pname(p) });
   const ds = esign(x, p);
   const miss = [...new Set(ds.flatMap(fm => missing(p, fm.req)))];
-  if (miss.length) return `${pname(p)} is missing: ${miss.map(k => PL[k]).join(', ')}.`;
+  if (miss.length) return tr('{name} is missing: {fields}.', { name: pname(p), fields: miss.map(k => tr(PL[k])).join(', ') });
   if (repMissing(rep).length) return 'Complete your practitioner profile before sending documents.';
   if (ds.some(fm => fm.agr) && !x.fee) return 'Set the fee in the service agreement first.';
   return null;
@@ -299,14 +301,16 @@ function signProblems(x, p, rep) {
 
 async function issueLink(req, x, p, { lang, reminder = 0 }) {
   const rep = x.rep;
-  const snap = signingSnapshot(x, p, rep);
+  // What the client signs is built in the language it is sent in (see clientSnapshot), so its fingerprint
+  // doesn't depend on the consultant's screen language.
+  const snap = clientSnapshot(x, p, rep, lang);
   const token = randomToken();
   const expires = new Date(Date.now() + config.signLinkDays * 864e5);
   const to = pv(p, 'email');
   const firm = dec((await one('SELECT name_enc FROM firms WHERE id=$1', [req.user.firmId])).name_enc);
   const url = `${config.appUrl}/sign/${token}`;
   const portal = formsFor(x, p).some(fm => fm.ch === 'portal');
-  const mail = signEmail({ lang, signer: pname(p), rep: rep.name, firm: rep.firm || firm, application: CT[x.type].n, url, expires, portal, reminder: reminder > 0 });
+  const mail = signEmail({ lang, signer: pname(p), rep: rep.name, firm: rep.firm || firm, application: withLang(normLang(lang), () => tr(CT[x.type].n)), url, expires, portal, reminder: reminder > 0 });
   await tx(async c => {
     await c.query("UPDATE sign_requests SET status='revoked' WHERE person_id=$1 AND status='sent'", [p.id]);
     await c.query('INSERT INTO sign_requests(id,file_id,person_id,token_hash,status,lang,email_enc,snapshot_enc,snapshot_hash,reminders,expires_at) VALUES ($1,$2,$3,$4,\'sent\',$5,$6,$7,$8,$9,$10)',
@@ -325,7 +329,7 @@ r.post('/files/:id/people/:pid/sign', async (req, res) => {
   const b = parse(z.object({ lang: z.enum(LANGS).default('English') }), req.body);
   const prob = signProblems(x, p, x.rep);
   if (prob) throw fail(400, prob);
-  if (p.req.status === 'signed') throw fail(400, `${pname(p)} has already signed the current version.`);
+  if (p.req.status === 'signed') throw fail(400, tr('{name} has already signed the current version.', { name: pname(p) }));
   const { url } = await issueLink(req, x, p, { lang: b.lang });
   res.json({ file: await clientView(req.user.firmId, x.id), ...(showLinks() ? { devLink: url } : {}) });
 });
@@ -370,7 +374,7 @@ r.post('/files/:id/rep-sign', async (req, res) => {
   if (repMissing(x.rep).length) throw fail(400, 'Complete your practitioner profile first.');
   const rs = {};
   const at = new Date().toISOString();
-  for (const [p, fm] of repDocs(x)) rs[p.id + ':' + fm.code] = { at, hash: snapshotHash(signingSnapshot(x, p, x.rep)) };
+  for (const [p, fm] of repDocs(x)) rs[p.id + ':' + fm.code] = { at, hash: snapshotHash(clientSnapshot(x, p, x.rep)) };
   await tx(async c => {
     await c.query('UPDATE client_files SET rs=$2 WHERE id=$1', [x.id, JSON.stringify(rs)]);
     await bump(c, x.id);
@@ -384,7 +388,7 @@ r.get('/files/:id/audit.pdf', async (req, res) => {
   const x = await getFile(req);
   await log(req, x, 'file.audit_pdf', 'Downloaded the audit trail');
   await checkBulkAccess(req);
-  const pdf = await auditPdf(`Audit trail — ${CT[x.type].n} — ${pname(x.people[0])}`, (await fileLog(req.user.firmId, x.id)).reverse());
+  const pdf = await auditPdf(tr('Audit trail — {app} — {name}', { app: tr(CT[x.type].n), name: pname(x.people[0]) }), (await fileLog(req.user.firmId, x.id)).reverse());
   res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': 'attachment; filename="audit-trail.pdf"', 'Cache-Control': 'no-store' });
   res.send(pdf);
 });
@@ -406,30 +410,34 @@ r.post('/files/:id/export', async (req, res) => {
   await checkBulkAccess(req);
 
   const zip = new ZipArchive({ zlib: { level: 9 } });
-  res.set({ 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="${safeName(`${pname(x.people.find(p => p.role !== 'sp') || x.people[0])} - ${t.n}`)}.zip"`, 'Cache-Control': 'no-store' });
+  res.set({ 'Content-Type': 'application/zip', 'Content-Disposition': ((n) => `attachment; filename="${n.normalize('NFD').replace(/[^\x20-\x7e]/g, '')}"; filename*=UTF-8''${encodeURIComponent(n)}`)(`${safeName(`${pname(x.people.find(p => p.role !== 'sp') || x.people[0])} - ${t.n}`)}.zip`), 'Cache-Control': 'no-store' });
   zip.on('error', e => res.destroy(e));
   zip.pipe(res);
 
-  const index = [`${t.n} (${whereTxt(x.where)})`, `Built ${new Date().toISOString()} by ${x.rep.name} (${x.rep.role}, ${x.rep.lic})`, ''];
+  // The package is for the representative, so it is in their language (this request's).
+  const appName = tr(t.n), where = tr(whereTxt(x.where));
+  const roleOf = p => (p.role === 'dep' ? tr(p.rel) : tr(ROLE[p.role]));
+  const CH = { pdf: 'PDF form', portal: 'IRCC portal', online: 'online' };
+  const index = [`${appName} (${where})`, tr('Built {date} by {name} ({role}, {lic})', { date: new Date().toISOString(), name: x.rep.name, role: tr(x.rep.role), lic: x.rep.lic }), ''];
   for (const p of x.people) {
     const pn = safeName(pname(p));
     const s = signed.filter(q => q.person_id === p.id).sort((a, b) => b.signed_at - a.signed_at)[0];
-    index.push(`${pname(p)} — ${p.role === 'dep' ? p.rel : ROLE[p.role]}`);
+    index.push(`${pname(p)} — ${roleOf(p)}`);
     for (const fm of formsFor(x, p)) {
-      const rows = fm.req.map(k => [PL[k], pv(p, k)]);
-      if (fm === formsFor(x, p)[0] && p.role !== 'sp') for (const k of appKeysFor(x)) if (x.app[k]?.v) rows.push([A[k][0], x.app[k].v]);
+      const rows = fm.req.map(k => [tr(PL[k]), pv(p, k)]);
+      if (fm === formsFor(x, p)[0] && p.role !== 'sp') for (const k of appKeysFor(x)) if (x.app[k]?.v) rows.push([tr(A[k][0]), x.app[k].v]);
       const sig = fm.ch === 'pdf' && s ? dec(s.signature_enc) : null;
-      zip.append(await formSheetPdf({ application: t.n, where: whereTxt(x.where), person: pname(p), role: p.role === 'dep' ? p.rel : ROLE[p.role], form: fm, rows, channel: fm.ch, signature: sig, signedAt: s?.signed_at }), { name: `${pn}/forms/${safeName(fm.code)}.pdf` });
-      index.push(`  forms/${safeName(fm.code)}.pdf — ${fm.t} (${fm.ch === 'pdf' ? 'PDF form' : fm.ch === 'portal' ? 'IRCC portal' : 'online'})`);
+      zip.append(await formSheetPdf({ application: appName, where, person: pname(p), role: roleOf(p), form: fm, rows, channel: fm.ch, signature: sig, signedAt: s?.signed_at }), { name: `${pn}/forms/${safeName(fm.code)}.pdf` });
+      index.push(`  forms/${safeName(fm.code)}.pdf — ${tr(fm.t)} (${tr(CH[fm.ch] || fm.ch)})`);
     }
-    if (s?.signed_pdf_key) { zip.append(await storage.get(s.signed_pdf_key), { name: `${pn}/signed - ${pn}.pdf` }); index.push(`  signed - ${pn}.pdf — signed documents with certificate of completion`); }
+    if (s?.signed_pdf_key) { zip.append(await storage.get(s.signed_pdf_key), { name: `${pn}/signed - ${pn}.pdf` }); index.push(`  signed - ${pn}.pdf — ${tr('signed documents with certificate of completion')}`); }
     if ((p.travel || []).length) zip.append(['date,country,direction,port', ...p.travel.map(r => [r.date, r.country, r.dir, r.port].map(v => `"${String(v).replace(/"/g, '""')}"`).join(','))].join('\n'), { name: `${pn}/travel-history.csv` });
     for (const d of docs.filter(q => q.person_id === p.id)) zip.append(await storage.get(d.storage_key), { name: `${pn}/documents/${safeName(d.doc_type)} - ${safeName(dec(d.name_enc))}` });
     index.push('');
   }
-  index.push('Supporting documents checklist:', ...t.docs.map(d => `  [${x.docs[d] ? 'x' : ' '}] ${d}`));
+  index.push(tr('Supporting documents checklist:'), ...t.docs.map(d => `  [${x.docs[d] ? 'x' : ' '}] ${tr(d)}`));
   zip.append(index.join('\n'), { name: 'INDEX.txt' });
-  zip.append(await auditPdf(`Audit trail — ${t.n}`, (await fileLog(req.user.firmId, x.id)).reverse()), { name: 'audit-trail.pdf' });
+  zip.append(await auditPdf(tr('Audit trail — {app}', { app: appName }), (await fileLog(req.user.firmId, x.id)).reverse()), { name: 'audit-trail.pdf' });
   const data = { application: t.n, where: whereTxt(x.where), people: x.people.map(p => ({ role: p.role, relationship: p.rel, ...Object.fromEntries(Object.entries(p.c).map(([k, c]) => [k, c.v])), travel: p.travel })), details: Object.fromEntries(Object.entries(x.app).map(([k, c]) => [k, c.v])), representative: x.rep };
   zip.append(JSON.stringify(data, null, 2), { name: 'data.json' });
   await zip.finalize();

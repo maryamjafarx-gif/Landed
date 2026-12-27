@@ -4,6 +4,7 @@ import { one, q } from '../db.js';
 import { randomToken, sha256, safeEqual } from './crypto.js';
 import { TERMS_VERSION, TERMS_EXEMPT } from './legal.js';
 import { access, BILLING_EXEMPT } from './billing.js';
+import { t } from '../../public/shared/i18n.js';
 
 export const COOKIE = config.isProd ? '__Host-landed' : 'landed_sid';
 
@@ -56,7 +57,9 @@ export async function loadSession(req) {
   if (!t) return null;
   return one(`SELECT s.id_hash, s.stage, s.csrf, u.id AS user_id, u.firm_id, u.role, u.email, u.disabled, u.terms_version,
                      f.sub_status, f.trial_ends_at, f.sub_cancel_at
-              FROM sessions s JOIN users u ON u.id = s.user_id JOIN firms f ON f.id = u.firm_id WHERE s.id_hash=$1 AND s.expires_at > now()`, [sha256(t)]);
+              FROM sessions s JOIN users u ON u.id = s.user_id JOIN firms f ON f.id = u.firm_id
+              WHERE s.id_hash=$1 AND s.expires_at > now() AND f.closed_at IS NULL
+                AND ($2 = 0 OR s.last_seen_at > now() - make_interval(mins => $2))`, [sha256(t), config.idleMinutes]);
 }
 
 const SAFE = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -64,14 +67,16 @@ export function requireAuth(stage = 'full') {
   return async (req, res, next) => {
     try {
       const s = await loadSession(req);
-      if (!s || s.disabled || s.stage !== stage) return res.status(401).json({ error: 'Please sign in.' });
-      if (!SAFE.has(req.method) && !safeEqual(req.get('x-csrf-token') || '', s.csrf)) return res.status(403).json({ error: 'Your session token is out of date. Reload the page.' });
+      if (!s || s.disabled || s.stage !== stage) return res.status(401).json({ error: t('Please sign in.') });
+      if (!SAFE.has(req.method) && !safeEqual(req.get('x-csrf-token') || '', s.csrf)) return res.status(403).json({ error: t('Your session token is out of date. Reload the page.') });
       if (stage === 'full' && s.terms_version !== TERMS_VERSION && !TERMS_EXEMPT.has(`${req.method} ${req.baseUrl}${req.path}`)) {
-        return res.status(403).json({ error: 'Please review and accept the updated Terms of Service and Privacy Policy.', terms: true });
+        return res.status(403).json({ error: t('Please review and accept the updated Terms of Service and Privacy Policy.'), terms: true });
       }
       if (stage === 'full' && !SAFE.has(req.method) && access(s).level === 'readonly' && !BILLING_EXEMPT.some(re => re.test(`${req.method} ${req.baseUrl}${req.path}`))) {
-        return res.status(402).json({ error: 'Your firm’s subscription isn’t active, so Landed is read-only. You can still view and export your files. Subscribe on the Billing page to continue working.', billing: true });
+        return res.status(402).json({ error: t('Your firm’s subscription isn’t active, so Landed is read-only. You can still view and export your files. Subscribe on the Billing page to continue working.'), billing: true });
       }
+      // Activity keeps the session alive (written at most once a minute).
+      q("UPDATE sessions SET last_seen_at=now() WHERE id_hash=$1 AND last_seen_at < now() - interval '1 minute'", [s.id_hash]).catch(() => {});
       req.user = { id: s.user_id, firmId: s.firm_id, role: s.role, email: s.email };
       req.sessionId = s.id_hash;
       req.csrf = s.csrf;
@@ -80,7 +85,7 @@ export function requireAuth(stage = 'full') {
   };
 }
 
-export const requireOwner = (req, res, next) => (req.user.role === 'owner' ? next() : res.status(403).json({ error: 'Only the firm owner can do this.' }));
+export const requireOwner = (req, res, next) => (req.user.role === 'owner' ? next() : res.status(403).json({ error: t('Only the firm owner can do this.') }));
 
 /** Record that a user accepted the current Terms of Service and Privacy Policy. */
 export async function acceptTerms(c, userId, req) {

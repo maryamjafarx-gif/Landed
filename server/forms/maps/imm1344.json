@@ -24,5 +24,6 @@
     "Part1/SponsorDetails/q8New/a-b/MarriageDate/FromDD": "a.marriage.d",
     "Part1/SponsorContactInfo/q5-6/Email/Email": "p.email"
   },
-  "left": "language preference, co-signer choice, the relationship of the applicant to the sponsor, the sponsor's status in Canada, UCI and date status was obtained, current spouse's name, previous relationships, mailing and residential address and phone numbers (IRCC splits them into parts), residency, the eligibility questions, the whole co-signer section, and the signatures."
+  "left": "language preference, co-signer choice, the relationship of the applicant to the sponsor, the sponsor's status in Canada, UCI and date status was obtained, current spouse's name, previous relationships, mailing and residential address and phone numbers (IRCC splits them into parts), residency, the eligibility questions, the whole co-signer section, and the signatures.",
+  "left_fr": "la préférence linguistique, le choix d’un cosignataire, le lien entre le demandeur et le répondant, le statut du répondant au Canada, l’IUC et la date d’obtention du statut, le nom de l’époux ou du conjoint actuel, les relations antérieures, l’adresse postale et résidentielle et les numéros de téléphone (IRCC les divise en plusieurs champs), la résidence, les questions d’admissibilité, toute la section du cosignataire et les signatures."
 }

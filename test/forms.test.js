@@ -70,12 +70,13 @@ test('library routes: upload checked, then a filled form for a visitor visa file
   assert.equal(up.body.blank.edition, '09-2023'); assert.equal(up.body.fillable, true);
   const x = (await u.post('/api/files', { type: 'trv', where: 'out' })).body;
   const pa = x.people[0];
-  pa.c.family = { v: 'AYDIN', src: 'typed', ok: true }; pa.c.given = { v: 'SELIN', src: 'typed', ok: true };
+  pa.c.family = { v: 'AYDIN', src: 'typed', ok: true }; pa.c.given = { v: 'ŞELİN', src: 'typed', ok: true }; // non-ASCII name: the download header must not break
   await u.put(`/api/files/${x.id}`, { version: x.version, data: { app: x.app, fee: x.fee, sched: x.sched, disb: x.disb, docs: x.docs, lang: x.lang, disc: x.disc, stage: x.stage, transfer: x.transfer }, people: x.people.map(p => ({ id: p.id, role: p.role, rel: p.rel || '', c: p.c, travel: p.travel })) });
   const res = await u.agent.get(`/api/files/${x.id}/people/${pa.id}/official/IMM-5257`).buffer(true).parse((r, cb) => { const d = []; r.on('data', c => d.push(c)); r.on('end', () => cb(null, Buffer.concat(d))); });
   assert.equal(res.status, 200);
   assert.match(res.headers['content-type'], /pdf/);
-  assert.deepEqual(readBack(res.body).fields, { FamilyName: 'AYDIN', GivenName: 'SELIN' });
+  assert.deepEqual(readBack(res.body).fields, { FamilyName: 'AYDIN', GivenName: 'ŞELİN' });
+  assert.match(res.headers['content-disposition'], /filename\*=UTF-8''IMM5257e%20-%20%C5%9E/);
   assert.match(decodeURIComponent(res.headers['x-landed-notes']), /Adobe Reader/);
   const nope = await u.get(`/api/files/${x.id}/people/${pa.id}/official/IMM-1294`);
   assert.equal(nope.status, 400);
