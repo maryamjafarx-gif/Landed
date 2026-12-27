@@ -43,9 +43,15 @@ export const config = {
     hours: +(env.WATCH_EVERY_HOURS || 24),
     urls: (env.WATCH_URLS || '').split(/[\s,]+/).filter(Boolean),
   },
+  // Document reading. Either a Claude API key (direct) or an OpenRouter key.
+  // If both are set, AI_PROVIDER picks; otherwise whichever key is present is used.
   ai: {
+    provider: (env.AI_PROVIDER || (env.ANTHROPIC_API_KEY ? 'anthropic' : env.OPENROUTER_API_KEY ? 'openrouter' : 'anthropic')).toLowerCase(),
     apiKey: env.ANTHROPIC_API_KEY || '',
     model: env.AI_MODEL || 'claude-opus-5-5',
+    openrouterKey: env.OPENROUTER_API_KEY || '',
+    openrouterModel: env.OPENROUTER_MODEL || '~anthropic/claude-opus-latest',
+    openrouterUrl: env.OPENROUTER_URL || 'https://openrouter.ai/api/v1/chat/completions',
   },
 };
 

@@ -26,7 +26,7 @@ Search the 27 application types or filter by category and inside/outside Canada.
 
 ## 4. Intake: people, documents, details
 
-Each person in the application gets a tab (sponsor, principal applicant, family members). Upload passport photos, stamps and certificates; with the Claude API key set, Landed reads them and fills in the fields.
+Each person in the application gets a tab (sponsor, principal applicant, family members). Upload passport photos, stamps and certificates; with a Claude API key or OpenRouter key set, Landed reads them and fills in the fields.
 
 - **Pink outline + "AI" tag** = read by AI, not yet checked by a human. Nothing can be signed or exported until every pink field is verified.
 - The passport's machine-readable zone (the two lines of `<<<` at the bottom) is checked with its built-in check digits, so a misread passport number or birth date is caught.
@@ -140,7 +140,7 @@ It then opens full screen from its own icon. Client data is never stored on the 
 | Feature | Works without paying anything? | Needs |
 |---|---|---|
 | Everything in this guide except reading documents automatically | ✅ yes, on your own computer | — |
-| Reading passports/documents automatically | ❌ | Claude API key (prepaid credit; a few cents per document) |
+| Reading passports/documents automatically | ❌ | Claude API key or OpenRouter key (prepaid credit; a few cents per document) |
 | Real emails to clients | ❌ (links shown on screen instead) | Email service such as Postmark |
 | Using it from anywhere, by real clients | ❌ | Server in Canada + domain |
 

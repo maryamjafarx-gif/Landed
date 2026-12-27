@@ -10,7 +10,10 @@ import { canonicalCountry } from '../../public/shared/countries.js';
 
 let client;
 const getClient = () => client ||= new Anthropic({ apiKey: config.ai.apiKey, maxRetries: 2, timeout: 120_000 });
-export const aiConfigured = () => !!config.ai.apiKey;
+const useOpenRouter = () => config.ai.provider === 'openrouter';
+export const aiConfigured = () => useOpenRouter() ? !!config.ai.openrouterKey : !!config.ai.apiKey;
+export const aiDescription = () => useOpenRouter() ? `OpenRouter, ${config.ai.openrouterModel}` : `Claude API, ${config.ai.model}`;
+const fail = (msg, status) => Object.assign(new Error(msg), { status, expose: true });
 
 const Fields = z.object({
   family: z.string(), given: z.string(), dob: z.string(), sex: z.string(), birthCity: z.string(), birthCountry: z.string(),
@@ -48,14 +51,19 @@ Rules:
 const MEDIA = { 'image/jpeg': 'image', 'image/png': 'image', 'image/webp': 'image', 'application/pdf': 'document' };
 
 export async function readDocument({ buf, mime, docType, applicationName, appKeys }) {
-  if (!aiConfigured()) throw Object.assign(new Error('AI reading is not configured. Add ANTHROPIC_API_KEY on the server.'), { status: 503, expose: true });
+  if (!aiConfigured()) throw fail('AI reading is not configured. Add ANTHROPIC_API_KEY or OPENROUTER_API_KEY on the server.', 503);
   const kind = MEDIA[mime];
-  if (!kind) throw Object.assign(new Error('This file type cannot be read by AI.'), { status: 415, expose: true });
+  if (!kind) throw fail('This file type cannot be read by AI.', 415);
   const appList = appKeys.map(k => `"${k}": ${A[k][0]}${A[k][1] === 'date' ? ' (YYYY-MM-DD)' : ''}`).join('; ') || 'none';
+  const text = `Application: ${applicationName}. The representative says this document is: "${docType}".\n"app" may contain only these application keys, when the document shows them: ${appList}.`;
+  const out = useOpenRouter() ? await viaOpenRouter({ buf, mime, kind, text }) : await viaAnthropic({ buf, mime, kind, text });
+  return postProcess(out, appKeys, docType);
+}
+
+async function viaAnthropic({ buf, mime, kind, text }) {
   const block = kind === 'image'
     ? { type: 'image', source: { type: 'base64', media_type: mime, data: buf.toString('base64') } }
     : { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: buf.toString('base64') } };
-
   let res;
   try {
     res = await getClient().beta.messages.parse({
@@ -65,24 +73,60 @@ export async function readDocument({ buf, mime, docType, applicationName, appKey
       fallbacks: 'default',
       output_config: { effort: 'medium', format: betaZodOutputFormat(Schema) },
       system: SYSTEM,
-      messages: [{
-        role: 'user', content: [block, {
-          type: 'text',
-          text: `Application: ${applicationName}. The representative says this document is: "${docType}".\n"app" may contain only these application keys, when the document shows them: ${appList}.`,
-        }],
-      }],
+      messages: [{ role: 'user', content: [block, { type: 'text', text }] }],
     });
   } catch (e) {
-    if (e instanceof Anthropic.RateLimitError) throw Object.assign(new Error('AI is busy. Try again in a minute.'), { status: 429, expose: true });
-    if (e instanceof Anthropic.AuthenticationError) throw Object.assign(new Error('The AI API key was rejected. Check ANTHROPIC_API_KEY.'), { status: 503, expose: true });
-    if (e instanceof Anthropic.BadRequestError) throw Object.assign(new Error('The AI could not process this file. Try a clearer photo or a smaller file.'), { status: 422, expose: true });
-    if (e instanceof Anthropic.APIError) throw Object.assign(new Error('AI service error. Try again.'), { status: 502, expose: true });
+    if (e instanceof Anthropic.RateLimitError) throw fail('AI is busy. Try again in a minute.', 429);
+    if (e instanceof Anthropic.AuthenticationError) throw fail('The AI API key was rejected. Check ANTHROPIC_API_KEY.', 503);
+    if (e instanceof Anthropic.BadRequestError) throw fail('The AI could not process this file. Try a clearer photo or a smaller file.', 422);
+    if (e instanceof Anthropic.APIError) throw fail('AI service error. Try again.', 502);
     throw e;
   }
-  if (res.stop_reason === 'refusal') throw Object.assign(new Error('The AI declined to read this file. Enter the values by hand.'), { status: 422, expose: true });
-  const out = res.parsed_output;
-  if (!out) throw Object.assign(new Error('The AI reply could not be read. Try a clearer photo.'), { status: 422, expose: true });
-  return postProcess(out, appKeys, docType);
+  if (res.stop_reason === 'refusal') throw fail('The AI declined to read this file. Enter the values by hand.', 422);
+  if (!res.parsed_output) throw fail('The AI reply could not be read. Try a clearer photo.', 422);
+  return res.parsed_output;
+}
+
+// OpenRouter speaks the OpenAI chat format. We ask for JSON matching the same schema,
+// tell it not to route to providers that keep or train on data, and check the reply ourselves.
+const { $schema, ...JSON_SCHEMA } = z.toJSONSchema(Schema, { target: 'draft-7' });
+export async function viaOpenRouter({ buf, mime, kind, text }, fetchImpl = fetch) {
+  const data = `data:${mime};base64,${buf.toString('base64')}`;
+  const media = kind === 'image'
+    ? { type: 'image_url', image_url: { url: data } }
+    : { type: 'file', file: { filename: 'document.pdf', file_data: data } };
+  let r;
+  try {
+    r = await fetchImpl(config.ai.openrouterUrl, {
+      method: 'POST',
+      signal: AbortSignal.timeout(120_000),
+      headers: { authorization: `Bearer ${config.ai.openrouterKey}`, 'content-type': 'application/json', 'x-title': 'Landed' },
+      body: JSON.stringify({
+        model: config.ai.openrouterModel,
+        max_tokens: 16000,
+        temperature: 0,
+        provider: { data_collection: 'deny', require_parameters: true },
+        response_format: { type: 'json_schema', json_schema: { name: 'document', strict: true, schema: JSON_SCHEMA } },
+        messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: [media, { type: 'text', text }] }],
+      }),
+    });
+  } catch {
+    throw fail('Could not reach OpenRouter. Try again.', 502);
+  }
+  if (r.status === 401 || r.status === 403) throw fail('The OpenRouter key was rejected. Check OPENROUTER_API_KEY.', 503);
+  if (r.status === 402) throw fail('The OpenRouter account is out of credit.', 503);
+  if (r.status === 429) throw fail('AI is busy. Try again in a minute.', 429);
+  if (r.status === 400 || r.status === 413) throw fail('The AI could not process this file. Try a clearer photo or a smaller file.', 422);
+  if (!r.ok) throw fail('AI service error. Try again.', 502);
+  const body = await r.json().catch(() => null);
+  const choice = body?.choices?.[0];
+  if (choice?.finish_reason === 'content_filter' || choice?.message?.refusal) throw fail('The AI declined to read this file. Enter the values by hand.', 422);
+  let raw = choice?.message?.content;
+  if (Array.isArray(raw)) raw = raw.map(p => p.text || '').join('');
+  let parsed;
+  try { parsed = Schema.parse(JSON.parse(String(raw || '').replace(/^```(?:json)?\s*|\s*```$/g, ''))); }
+  catch { throw fail('The AI reply could not be read. Try a clearer photo.', 422); }
+  return parsed;
 }
 
 const isDate = s => /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(new Date(s));
@@ -90,6 +134,7 @@ const isDate = s => /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(new Date(s));
 /** Clean the model output and cross-check against the MRZ. Exported for tests. */
 export function postProcess(out, appKeys, docType = '') {
   const fields = {};
+  const unclear = [...(out.unclear || [])];
   for (const [k, v] of Object.entries(out.fields || {})) {
     const s = String(v || '').trim();
     if (!s || !PL[k]) continue;
@@ -106,7 +151,6 @@ export function postProcess(out, appKeys, docType = '') {
     if (appKeys.includes(key) && s && (A[key][1] !== 'date' || isDate(s))) app[key] = key === 'uci' ? formatUci(cleanInput(key, s)) : KIND[key]?.filter ? cleanInput(key, s) : s;
   }
   const stamps = (out.stamps || []).filter(s => s.date || s.country).map(s => ({ date: isDate(s.date) ? s.date : '', country: s.country || '', dir: s.dir, port: s.port || '' }));
-  const unclear = [...(out.unclear || [])];
   let mrz = null;
   if (out.mrz?.line1 && out.mrz?.line2) {
     mrz = parseTD3(out.mrz.line1, out.mrz.line2);

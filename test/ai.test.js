@@ -49,3 +49,26 @@ test('stamps page: missing passport fields are not flagged', () => {
   assert.deepEqual(r.flagged, []);
   assert.equal(r.stamps.length, 1);
 });
+
+test('a country the list does not know goes to "unclear" instead of crashing', () => {
+  const r = postProcess(base({ ...full, birthCountry: 'Atlantis' }), [], 'Passport bio page');
+  assert.equal(r.fields.birthCountry, undefined);
+  assert.ok(r.unclear.some(u => u.includes('Atlantis')));
+});
+
+test('OpenRouter: sends the image and the strict schema, parses the JSON reply', async () => {
+  const { viaOpenRouter } = await import('../server/lib/ai.js');
+  let sent;
+  const reply = base(full);
+  const fake = async (url, opts) => { sent = { url, body: JSON.parse(opts.body), auth: opts.headers.authorization }; return new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: '```json\n' + JSON.stringify(reply) + '\n```' } }] }), { status: 200 }); };
+  const out = await viaOpenRouter({ buf: Buffer.from('img'), mime: 'image/jpeg', kind: 'image', text: 'hi' }, fake);
+  assert.equal(out.fields.family, 'AYDIN');
+  assert.match(sent.url, /openrouter\.ai/);
+  assert.equal(sent.body.response_format.json_schema.strict, true);
+  assert.equal(sent.body.provider.data_collection, 'deny');
+  assert.match(sent.body.messages[1].content[0].image_url.url, /^data:image\/jpeg;base64,/);
+  const bad = async () => new Response('{"choices":[{"message":{"content":"not json"}}]}', { status: 200 });
+  await assert.rejects(viaOpenRouter({ buf: Buffer.from('x'), mime: 'image/png', kind: 'image', text: '' }, bad), /could not be read/);
+  const noCredit = async () => new Response('{}', { status: 402 });
+  await assert.rejects(viaOpenRouter({ buf: Buffer.from('x'), mime: 'image/png', kind: 'image', text: '' }, noCredit), /out of credit/);
+});

@@ -4,7 +4,7 @@ import { migrate } from './migrate.js';
 import { createApp } from './app.js';
 import { pool } from './db.js';
 import { mailConfigured } from './lib/email.js';
-import { aiConfigured } from './lib/ai.js';
+import { aiConfigured, aiDescription } from './lib/ai.js';
 import { startSecurityJobs } from './lib/alerts.js';
 import { startWatchJob, watchUrls } from './lib/watch.js';
 
@@ -22,7 +22,7 @@ const server = createApp().listen(config.port, () => {
   console.log(`  Email: ${mailConfigured() ? 'SMTP ' + config.mail.host : 'not configured — emails are printed to this log'}`);
   console.log(`  Security alerts to: ${config.alertEmails.length ? config.alertEmails.join(', ') : 'firm owners only (set ALERT_EMAIL to get high alerts too)'}`);
   console.log(`  IRCC page watch: ${config.watch.enabled ? `${watchUrls().length} pages every ${config.watch.hours}h` : 'off (WATCH_ENABLED=true to turn on)'}`);
-  console.log(`  AI document reading: ${aiConfigured() ? 'on (' + config.ai.model + ')' : 'off — set ANTHROPIC_API_KEY'}`);
+  console.log(`  AI document reading: ${aiConfigured() ? 'on (' + aiDescription() + ')' : 'off — set ANTHROPIC_API_KEY or OPENROUTER_API_KEY'}`);
 });
 const stop = () => server.close(() => pool.end().then(() => process.exit(0)));
 process.on('SIGTERM', stop);

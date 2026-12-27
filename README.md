@@ -33,7 +33,7 @@ npm run dev              # http://localhost:3000
 npm test                 # API tests (uses the landed_test database)
 ```
 
-Without SMTP settings, emails are printed to the server log and signing links appear on screen. Without `ANTHROPIC_API_KEY`, AI reading is turned off and values are typed in by hand.
+Without SMTP settings, emails are printed to the server log and signing links appear on screen. Without `ANTHROPIC_API_KEY` or `OPENROUTER_API_KEY`, AI reading is turned off and values are typed in by hand.
 
 ## Layout
 

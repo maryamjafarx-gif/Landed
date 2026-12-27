@@ -18,7 +18,7 @@ You can run the whole app on your laptop before paying for anything. You don't n
 4. To try client signing on your phone, open the signing link on a phone that's on the same Wi-Fi, replacing `localhost` with your computer's local IP address (for example `http://192.168.1.20:3000/sign/...`).
 5. Stop with **Ctrl+C**. To delete all demo data: `docker compose -f docker-compose.demo.yml down -v`.
 
-Passport reading is the only feature that won't work in the demo. To try it, put your Claude API key in front of the command: `ANTHROPIC_API_KEY=sk-ant-... docker compose -f docker-compose.demo.yml up`. Don't put real client data in the demo: it uses a published demo encryption key.
+Passport reading is the only feature that won't work in the demo. To try it, put your Claude API key or OpenRouter key in front of the command: `ANTHROPIC_API_KEY=sk-ant-... docker compose -f docker-compose.demo.yml up`, or `OPENROUTER_API_KEY=sk-or-... docker compose -f docker-compose.demo.yml up`. Don't put real client data in the demo: it uses a published demo encryption key.
 
 ## Or: a free demo server you can set up from a tablet
 
@@ -36,7 +36,7 @@ Free-plan limits (as of late 2026; check Render's pricing page, they change): th
 | 1 | A **server** in Canada | Runs Landed. Keeping client data in Canada is the safest choice for PIPEDA and your regulator. | DigitalOcean (Toronto), AWS `ca-central-1` (Montréal), or Azure Canada Central. 2 vCPU / 4 GB RAM, Ubuntu 24.04 | ~CAD 30–40/month |
 | 2 | A **domain name** | The web address clients see in signing emails, e.g. `app.yourfirm.ca` | Any registrar (or a subdomain of your firm's existing domain) | ~CAD 20/year |
 | 3 | An **email sending service** | Sends signing links, reminders, signed copies, invitations and password resets | **Postmark** (best deliverability for transactional email). Amazon SES or Microsoft 365 SMTP also work | Postmark ~USD 15/month for 10,000 emails |
-| 4 | A **Claude API key** | Reads passport photos, stamps and certificates into the forms | console.anthropic.com → API keys | Pay per use. Reading one passport photo typically costs a few cents |
+| 4 | A **Claude API key** or an **OpenRouter key** | Reads passport photos, stamps and certificates into the forms | console.anthropic.com → API keys, or openrouter.ai → Keys | Pay per use. Reading one passport photo typically costs a few cents |
 | 5 | **Backups** | Protect client files if the server fails | Your host's automatic backups + the nightly database dump below | ~20% of server cost |
 
 **You do not need** DocuSign, Adobe Sign or any e-signature plugin. Landed has its own signing: a personal link per signer, a drawn signature, a typed name, consent, and a certificate of completion with time, IP address, device and a tamper-evident fingerprint. **You do not need** extra software to read passports either: the Claude API key covers it, and Landed checks the passport's machine-readable zone (MRZ) check digits itself.
@@ -70,7 +70,8 @@ With Postmark:
 1. Go to console.anthropic.com, create an organization for your firm and add billing.
 2. **API keys → Create key**. Copy it (it starts with `sk-ant-`).
 3. Billing is prepaid: buy a small amount of credit to start (USD 5–10 lasts a long time when testing). Set a monthly spend limit under **Limits** so costs can't surprise you.
-4. Privacy: passport images are sent to Anthropic's API only when you press **Read with AI**. Mention this in your privacy notice / retainer (e.g. "we use secure service providers, including AI document processing, to prepare your application"). If your firm needs zero data retention, ask Anthropic sales about it for your organization.
+4. **Or use OpenRouter instead:** sign up at openrouter.ai, add credit, create a key (it starts with `sk-or-`) and put it in `OPENROUTER_API_KEY`. Landed uses the newest Claude Opus through it by default (`OPENROUTER_MODEL`). Landed asks OpenRouter to use only providers that don't store or train on the data. In your OpenRouter account settings, also turn off "Enable training and logging" and turn on "Zero data retention" if offered. OpenRouter is a US company that passes the image to the AI provider, so name it in your privacy notice.
+5. Privacy: passport images are sent to Anthropic's API only when you press **Read with AI**. Mention this in your privacy notice / retainer (e.g. "we use secure service providers, including AI document processing, to prepare your application"). If your firm needs zero data retention, ask Anthropic sales about it for your organization.
 
 ## Step 4 — Install Landed
 
