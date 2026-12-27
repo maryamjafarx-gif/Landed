@@ -3,6 +3,7 @@ import { config } from '../config.js';
 import { one, q } from '../db.js';
 import { randomToken, sha256, safeEqual } from './crypto.js';
 import { TERMS_VERSION, TERMS_EXEMPT } from './legal.js';
+import { access, BILLING_EXEMPT } from './billing.js';
 
 export const COOKIE = config.isProd ? '__Host-landed' : 'landed_sid';
 
@@ -53,8 +54,9 @@ export async function destroySession(req, res) {
 export async function loadSession(req) {
   const t = parseCookies(req.headers.cookie)[COOKIE];
   if (!t) return null;
-  return one(`SELECT s.id_hash, s.stage, s.csrf, u.id AS user_id, u.firm_id, u.role, u.email, u.disabled, u.terms_version
-              FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id_hash=$1 AND s.expires_at > now()`, [sha256(t)]);
+  return one(`SELECT s.id_hash, s.stage, s.csrf, u.id AS user_id, u.firm_id, u.role, u.email, u.disabled, u.terms_version,
+                     f.sub_status, f.trial_ends_at, f.sub_cancel_at
+              FROM sessions s JOIN users u ON u.id = s.user_id JOIN firms f ON f.id = u.firm_id WHERE s.id_hash=$1 AND s.expires_at > now()`, [sha256(t)]);
 }
 
 const SAFE = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -66,6 +68,9 @@ export function requireAuth(stage = 'full') {
       if (!SAFE.has(req.method) && !safeEqual(req.get('x-csrf-token') || '', s.csrf)) return res.status(403).json({ error: 'Your session token is out of date. Reload the page.' });
       if (stage === 'full' && s.terms_version !== TERMS_VERSION && !TERMS_EXEMPT.has(`${req.method} ${req.baseUrl}${req.path}`)) {
         return res.status(403).json({ error: 'Please review and accept the updated Terms of Service and Privacy Policy.', terms: true });
+      }
+      if (stage === 'full' && !SAFE.has(req.method) && access(s).level === 'readonly' && !BILLING_EXEMPT.some(re => re.test(`${req.method} ${req.baseUrl}${req.path}`))) {
+        return res.status(402).json({ error: 'Your firm’s subscription isn’t active, so Landed is read-only. You can still view and export your files. Subscribe on the Billing page to continue working.', billing: true });
       }
       req.user = { id: s.user_id, firmId: s.firm_id, role: s.role, email: s.email };
       req.sessionId = s.id_hash;

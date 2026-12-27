@@ -9,8 +9,14 @@ import authRoutes from './routes/auth.js';
 import fileRoutes from './routes/files.js';
 import signRoutes from './routes/sign.js';
 import formRoutes from './routes/forms.js';
+import billingRoutes, { webhook } from './routes/billing.js';
 
 const pub = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
+
+// Paddle's checkout runs in an overlay from Paddle's own domains (only when billing is on).
+const PADDLE = config.billing.enabled
+  ? { script: ['https://cdn.paddle.com'], style: ['https://cdn.paddle.com'], img: ['https://cdn.paddle.com'], connect: ['https://*.paddle.com'], frame: ['https://buy.paddle.com', 'https://sandbox-buy.paddle.com'] }
+  : { script: [], style: [], img: [], connect: [], frame: [] };
 
 export function createApp() {
   const app = express();
@@ -20,9 +26,9 @@ export function createApp() {
   app.use(helmet({
     contentSecurityPolicy: {
       directives: {
-        defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'", "'unsafe-inline'"],
-        imgSrc: ["'self'", 'data:', 'blob:'], connectSrc: ["'self'"], fontSrc: ["'self'"],
-        objectSrc: ["'none'"], workerSrc: ["'self'"], manifestSrc: ["'self'"], frameSrc: ["'self'"], frameAncestors: ["'none'"], baseUri: ["'self'"], formAction: ["'self'"],
+        defaultSrc: ["'self'"], scriptSrc: ["'self'", ...PADDLE.script], styleSrc: ["'self'", "'unsafe-inline'", ...PADDLE.style],
+        imgSrc: ["'self'", 'data:', 'blob:', ...PADDLE.img], connectSrc: ["'self'", ...PADDLE.connect], fontSrc: ["'self'"],
+        objectSrc: ["'none'"], workerSrc: ["'self'"], manifestSrc: ["'self'"], frameSrc: ["'self'", ...PADDLE.frame], frameAncestors: ["'none'"], baseUri: ["'self'"], formAction: ["'self'"],
         upgradeInsecureRequests: config.isProd ? [] : null,
       },
     },
@@ -37,6 +43,7 @@ export function createApp() {
   app.use('/api/sign', limiter(15, 80));
   app.use('/api', limiter(15, 3000));
 
+  app.post('/api/billing/webhook', express.raw({ type: '*/*', limit: '1mb' }), (req, res, next) => webhook(req, res).catch(next));
   app.use('/api', express.json({ limit: '2mb' }));
   // Same-origin check for any state-changing API call (defense in depth with SameSite cookies + CSRF tokens).
   app.use('/api', (req, res, next) => {
@@ -49,7 +56,7 @@ export function createApp() {
   });
 
   app.get('/healthz', async (req, res) => { await q('SELECT 1'); res.json({ ok: true }); });
-  app.use('/api', authRoutes, fileRoutes, formRoutes, signRoutes);
+  app.use('/api', authRoutes, fileRoutes, formRoutes, signRoutes, billingRoutes);
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));
 
   app.get('/sign/:token', (req, res) => res.sendFile(path.join(pub, 'sign.html')));

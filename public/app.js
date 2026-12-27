@@ -41,6 +41,7 @@ async function api(method, path, body, { raw = false } = {}) {
   const data = r.headers.get('content-type')?.includes('json') ? await r.json() : {};
   // Session expired while working: go back to sign-in (only once — never loop on /me).
   if (r.status === 401 && ME && !path.startsWith('/auth') && path !== '/me') { ME = null; X = null; LIB = null; route(); throw new Error('Your session ended. Please sign in again.'); }
+  if (r.status === 402 && data.billing && ME) { ME.billing = { ...ME.billing, access: 'readonly' }; }
   if (r.status === 403 && data.terms && ME) { ME.terms = { ...ME.terms, ok: false }; route(); }
   if (!r.ok) throw Object.assign(new Error(data.error || `Request failed (${r.status})`), { status: r.status });
   return data;
@@ -50,7 +51,8 @@ const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { toast(
 /* ---------- saving ---------- */
 let saveTimer = null, saving = false, editSeq = 0, savedSeq = 0;
 const SERVER_ONLY = ['version', 'rs', 'documents', 'log', 'exported', 'exportedAt', 'rep', 'ownerId', 'updatedAt'];
-function changed() { editSeq++; clearTimeout(saveTimer); saveTimer = setTimeout(flush, 500); setSaving('Saving…'); }
+const readOnly = () => ME?.billing?.enabled && ME.billing.access === 'readonly';
+function changed() { if (readOnly()) return; editSeq++; clearTimeout(saveTimer); saveTimer = setTimeout(flush, 500); setSaving('Saving…'); }
 function setSaving(t) { const el = $('#saving'); if (el) el.textContent = t; }
 async function flush() {
   if (!X || saving) return;
@@ -127,8 +129,9 @@ async function route() {
     return render();
   }
   if (X) { await saveNow(); X = null; }
-  if (['#profile', '#security', '#team'].includes(h)) {
+  if (['#profile', '#security', '#team', '#billing'].includes(h)) {
     if (h === '#team') TEAM = await api('GET', '/team').catch(() => null);
+    if (h === '#billing') BILL = await api('GET', '/billing').catch(() => null);
     if (h === '#security') {
       const [ev, w] = await Promise.all([api('GET', '/security/events').catch(() => ({ events: [] })), ME.user.role === 'owner' ? api('GET', '/security/watch').catch(() => null) : null]);
       SEC = { events: ev.events, watch: w };
@@ -232,9 +235,69 @@ document.addEventListener('submit', async e => {
   } finally { if (btn) btn.disabled = false; }
 });
 
+/* ---------- billing ---------- */
+let BILL = null;
+const daysLeft = d => Math.max(0, Math.ceil((new Date(d) - Date.now()) / 86400_000));
+/** A strip above every page: trial days left, or read-only once the trial or subscription has ended. */
+function billingBanner(v) {
+  const b = ME.billing;
+  if (!b?.enabled || v === 'billing') return '';
+  const go2 = ME.user.role === 'owner' ? '<a class="btn pri" href="#billing">Choose a plan</a>' : '<span class="mute">Ask your firm owner to subscribe.</span>';
+  if (b.access === 'readonly') return `<div class="notice bad billing-strip"><div><b>Landed is read-only for your firm.</b> ${b.reason === 'trial_over' ? 'Your free trial has ended.' : 'Your subscription isn’t active.'} You can still open and export every file; nothing has been deleted.</div>${go2}</div>`;
+  if (b.reason === 'trial' && b.trialEndsAt && daysLeft(b.trialEndsAt) <= 7) return `<div class="notice billing-strip"><div><b>${daysLeft(b.trialEndsAt)} day${daysLeft(b.trialEndsAt) === 1 ? '' : 's'} left in your free trial.</b> Subscribe to keep working without interruption.</div>${go2}</div>`;
+  return '';
+}
+const fmtDate = d => (d ? new Date(d).toLocaleDateString('en-CA', { year: 'numeric', month: 'long', day: 'numeric' }) : '—');
+function vBilling() {
+  const b = BILL;
+  if (!b) return '<div class="panel"><p>Billing information couldn’t be loaded. Try again in a minute.</p></div>';
+  if (!b.enabled) return '<div class="panel"><h2>Billing is off</h2><p>This server doesn’t charge for Landed, so every feature is available.</p></div>';
+  const st = { active: ['ok', 'Active'], trialing: ['ok', 'Trial'], past_due: ['warn', 'Payment failed — Paddle will retry'], paused: ['warn', 'Paused'], canceled: ['warn', 'Cancelled'], none: ['', 'No subscription'] }[b.status] || ['', b.status];
+  let h = `<div class="panel"><div class="row sp"><h2>Your subscription</h2><span class="tag ${st[0]}">${esc(st[1])}</span></div>`;
+  if (b.status === 'none' || (b.status === 'canceled' && b.access === 'readonly')) h += b.access === 'full' ? `<p>Your free trial ends on <b>${fmtDate(b.trialEndsAt)}</b> (${daysLeft(b.trialEndsAt)} days left). Subscribe any time — you won’t lose any work.</p>` : '<p><b>Landed is read-only for your firm.</b> You can open and export every file. Subscribe to add and change files again.</p>';
+  else h += `<p>${b.plan === 'yearly' ? 'Yearly plan' : 'Monthly plan'}. ${b.cancelAt ? `Ends on <b>${fmtDate(b.cancelAt)}</b>.` : b.renewsAt ? `Renews on <b>${fmtDate(b.renewsAt)}</b>.` : ''}</p>`;
+  if (!b.owner) return h + '<p class="mute">Only the firm owner can change the subscription.</p></div>';
+  const subscribed = ['active', 'trialing', 'past_due', 'paused'].includes(b.status) || (b.status === 'canceled' && b.access === 'full');
+  if (subscribed) h += b.canManage ? '<div class="actions"><button class="pri" data-billportal="1">Manage subscription</button></div><p class="mute">Update your card, switch between monthly and yearly, download invoices or cancel — on Paddle’s secure page.</p>' : '<p class="mute">To change or cancel, use the link in your Paddle receipt email.</p>';
+  else if (!b.configured) h += '<div class="notice">Subscriptions aren’t set up on this server yet. The administrator needs to add the Paddle keys (see SETUP.md).</div>';
+  else h += `<div class="plans"><div class="plan"><h3>Monthly</h3><p class="mute">Billed every month. Cancel any time.</p><button class="pri" data-checkout="monthly">Subscribe monthly</button></div>${b.prices.yearly ? '<div class="plan"><h3>Yearly</h3><p class="mute">Billed once a year — usually two months free.</p><button class="pri" data-checkout="yearly">Subscribe yearly</button></div>' : ''}</div><p class="mute">Prices, taxes and the total are shown in the secure checkout before you pay. Payments are processed by Paddle, our reseller and merchant of record.</p>`;
+  return h + '</div><div class="panel"><h2>Questions</h2><p class="mute">Your clients’ data stays yours whatever happens to the subscription: a firm without an active subscription can always open and export its files.</p></div>';
+}
+let paddleReady = null;
+function loadPaddle(b) {
+  return paddleReady ||= new Promise((ok, no) => {
+    const sc = document.createElement('script');
+    sc.src = 'https://cdn.paddle.com/paddle/v2/paddle.js';
+    sc.onload = () => {
+      if (b.env !== 'production') window.Paddle.Environment.set('sandbox');
+      window.Paddle.Initialize({ token: b.clientToken, eventCallback: ev => { if (ev.name === 'checkout.completed') checkoutDone(); } });
+      ok(window.Paddle);
+    };
+    sc.onerror = () => { paddleReady = null; no(new Error('The secure checkout couldn’t load. Check your connection and try again.')); };
+    document.head.append(sc);
+  });
+}
+async function openCheckout(plan) {
+  const b = BILL; setSaving('Opening secure checkout…');
+  try {
+    const P = await loadPaddle(b);
+    P.Checkout.open({ items: [{ priceId: b.prices[plan], quantity: 1 }], customer: { email: b.email }, customData: { firm_id: b.firmId }, settings: { displayMode: 'overlay', locale: 'en' } });
+  } finally { setSaving(''); }
+}
+async function checkoutDone() {
+  api('POST', '/billing/checkout-done').catch(() => {});
+  toast('Thank you! Your subscription is being activated…');
+  for (let i = 0; i < 10; i++) { // the webhook usually arrives within seconds
+    await new Promise(r => setTimeout(r, 2000));
+    BILL = await api('GET', '/billing').catch(() => BILL);
+    if (BILL?.access === 'full' && BILL.status !== 'none') break;
+  }
+  ME = await api('GET', '/me'); render();
+}
+
 /* ---------- header ---------- */
 function band(v) {
-  const top = `<div class="top"><a class="brand" href="#home">LANDED · IRCC form studio</a><span class="row"><span class="saving" id="saving" aria-live="polite"></span><a href="#home">All files</a><a href="#profile">${esc(ME.rep.name || 'Your profile')}</a><a href="#security">Security</a>${ME.user.role === 'owner' ? '<a href="#team">Team</a>' : ''}<button class="linkbtn" id="logout" style="color:#fff">Sign out</button></span></div>`;
+  const top = `<div class="top"><a class="brand" href="#home">LANDED · IRCC form studio</a><span class="row"><span class="saving" id="saving" aria-live="polite"></span><a href="#home">All files</a><a href="#profile">${esc(ME.rep.name || 'Your profile')}</a><a href="#security">Security</a>${ME.user.role === 'owner' ? '<a href="#team">Team</a>' : ''}${ME.billing?.enabled ? '<a href="#billing">Billing</a>' : ''}<button class="linkbtn" id="logout" style="color:#fff">Sign out</button></span></div>`;
   const b = $('#band');
   if (X) {
     const t = CT[X.type];
@@ -242,7 +305,7 @@ function band(v) {
     b.innerHTML = `${top}<h1>${esc(X.people.map(pname).slice(0, 3).join(' · '))}</h1><p class="sub">${esc(t.n)} · ${whereTxt(X.where)} · ${X.people.length} ${X.people.length > 1 ? 'people' : 'person'}</p><nav class="rail">${STEPS.map(([k, l], i) => `<a href="#/files/${X.id}/${k}" class="${k === v ? 'on' : ''} ${done(k) ? 'done' : ''}" ${k === v ? 'aria-current="page"' : ''}><b>${done(k) ? '✓' : i + 1}</b>${l}</a>`).join('')}</nav>`;
   } else {
     b.className = 'band home';
-    const title = { profile: 'Practitioner profile', security: 'Security', team: 'Team' }[v] || 'What are we applying for?';
+    const title = { profile: 'Practitioner profile', security: 'Security', team: 'Team', billing: 'Billing' }[v] || 'What are we applying for?';
     b.innerHTML = `${top}<h1>${title}</h1>${v === 'home' ? `<p class="sub">${C.length} application types across visit, study, work, permanent residence, family sponsorship, humanitarian, refugee and citizenship.</p>` : ''}`;
   }
 }
@@ -580,9 +643,9 @@ function render() {
   if (!ME) return route();
   const h = location.hash;
   if (h !== lastView) { lastView = h; scrollTo(0, 0); }
-  const v = X ? currentStep() : h === '#profile' ? 'profile' : h === '#security' ? 'security' : h === '#team' ? 'team' : 'home';
+  const v = X ? currentStep() : h === '#profile' ? 'profile' : h === '#security' ? 'security' : h === '#team' ? 'team' : h === '#billing' ? 'billing' : 'home';
   band(v);
-  const html = X ? (VIEWS[v] || vIntake)() + stepNav(VIEWS[v] ? v : 'intake') : v === 'profile' ? vProfile() : v === 'security' ? vSecurity() : v === 'team' ? vTeam() : vHome();
+  const html = billingBanner(v) + (X ? (VIEWS[v] || vIntake)() + stepNav(VIEWS[v] ? v : 'intake') : v === 'profile' ? vProfile() : v === 'security' ? vSecurity() : v === 'team' ? vTeam() : v === 'billing' ? vBilling() : vHome());
   const a = document.activeElement, focusId = a?.id;
   let sel = null; try { sel = a && typeof a.selectionStart === 'number' ? [a.selectionStart, a.selectionEnd, a.selectionDirection] : null; } catch { sel = null; }
   const sy = scrollY;
@@ -594,6 +657,7 @@ function render() {
     const el = document.getElementById(focusId);
     if (el && el !== a) { el.focus({ preventScroll: true }); if (sel) try { el.setSelectionRange(...sel); } catch { /* date and select fields have no cursor */ } }
   }
+  if (readOnly() && X) $('#main').querySelectorAll('.view input, .view select, .view textarea').forEach(el => { el.disabled = true; });
   loadThumbs();
   document.querySelectorAll('canvas.pad').forEach(initPad);
   labelStackCells();
@@ -695,6 +759,8 @@ main.addEventListener('click', guard(async e => {
   if (b.id === 'sample' || d.sample) { const f = await api('POST', '/files/sample'); await loadLib(); X = f; pi = 0; return go(`#/files/${f.id}/intake`); }
   if (b.dataset.offget) return offFetch(b.dataset.offget.replace('-', ' '));
   if (b.dataset.offgetall) return offFetchAll();
+  if (b.dataset.checkout) return openCheckout(b.dataset.checkout);
+  if (b.dataset.billportal) { const w = window.open('', '_blank'); try { const { url } = await api('POST', '/billing/portal'); if (w) w.location = url; else location.href = url; } catch (e) { w?.close(); throw e; } return; }
   if (b.dataset.offblank) return offDownload(`/forms/library/${b.dataset.offblank}/blank`, b.dataset.offblank + '.pdf');
   if (b.dataset.offfill) { const c = b.dataset.offfill.replace('-', ' '); return offDownload(`/files/${X.id}/people/${b.dataset.pid}/official/${b.dataset.offfill}`, c + '.pdf', b.dataset.pid + c); }
   if (b.id === 'qcRetake') { flash.qc = null; render(); return $('#up')?.click(); }

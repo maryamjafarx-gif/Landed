@@ -112,3 +112,7 @@ label.chk.agree input{width:20px;height:20px;flex:none;margin-top:1px}
 .view.legal .panel{max-width:760px;margin:0 auto}
 .view.legal h2{font-size:17px;margin-top:22px}
 .view.legal li{margin:4px 0}
+.billing-strip{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:16px}
+.plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin:12px 0}
+.plan{border:1px solid var(--line);border-radius:12px;padding:16px}
+.plan h3{margin:0 0 4px}

@@ -43,6 +43,19 @@ export const config = {
     hours: +(env.WATCH_EVERY_HOURS || 24),
     urls: (env.WATCH_URLS || '').split(/[\s,]+/).filter(Boolean),
   },
+  // Subscriptions through Paddle (paddle.com). Off unless BILLING_ENABLED=true: then firms get a
+  // free trial and need a subscription to keep adding and changing files (they can always view and export).
+  billing: {
+    enabled: bool(env.BILLING_ENABLED, false),
+    env: env.PADDLE_ENV === 'production' ? 'production' : 'sandbox',
+    clientToken: env.PADDLE_CLIENT_TOKEN || '',
+    apiKey: env.PADDLE_API_KEY || '',
+    webhookSecret: env.PADDLE_WEBHOOK_SECRET || '',
+    priceMonthly: env.PADDLE_PRICE_MONTHLY || '',
+    priceYearly: env.PADDLE_PRICE_YEARLY || '',
+    trialDays: +(env.TRIAL_DAYS || 14),
+    graceDays: +(env.BILLING_GRACE_DAYS || 7),
+  },
   // Document reading. Either a Claude API key (direct) or an OpenRouter key.
   // If both are set, AI_PROVIDER picks; otherwise whichever key is present is used.
   ai: {

@@ -8,6 +8,7 @@ import { one, many, q, tx } from '../db.js';
 import { enc, dec, encJSON, decJSON, uuid, randomToken, sha256 } from '../lib/crypto.js';
 import { hashPassword, verifyPassword, dummyVerify, passwordProblem, createSession, destroySession, requireAuth, requireOwner, loadSession, acceptTerms } from '../lib/auth.js';
 import { TERMS_VERSION, legalDoc } from '../lib/legal.js';
+import { summary as billingSummary, trialEnd } from '../lib/billing.js';
 import { audit } from '../lib/audit.js';
 import { securityAlert, checkNewDevice, recentEvents } from '../lib/alerts.js';
 import { watchStatus } from '../lib/watch.js';
@@ -21,7 +22,7 @@ const email = z.string().trim().toLowerCase().email().max(200);
 const str = (max = 300) => z.string().trim().max(max);
 
 async function me(userId, csrf) {
-  const u = await one('SELECT u.*, f.name_enc FROM users u JOIN firms f ON f.id=u.firm_id WHERE u.id=$1', [userId]);
+  const u = await one('SELECT u.*, f.name_enc, f.sub_status, f.trial_ends_at, f.sub_cancel_at, f.sub_renews_at, f.sub_price_id, f.sub_customer_id FROM users u JOIN firms f ON f.id=u.firm_id WHERE u.id=$1', [userId]);
   return {
     user: { id: u.id, email: u.email, role: u.role, totp: u.totp_enabled },
     firm: { id: u.firm_id, name: dec(u.name_enc) },
@@ -30,6 +31,7 @@ async function me(userId, csrf) {
     signature: dec(u.signature_enc),
     csrf,
     features: { email: mailConfigured(), ai: aiConfigured(), demo: config.demo },
+    billing: (({ enabled, access: level, reason, trialEndsAt, status }) => ({ enabled, access: level, reason, trialEndsAt, status }))(billingSummary(u)),
     terms: { current: TERMS_VERSION, accepted: u.terms_version, ok: u.terms_version === TERMS_VERSION },
   };
 }
@@ -43,7 +45,7 @@ r.post('/auth/signup', async (req, res) => {
   if (await one('SELECT 1 FROM users WHERE email=$1', [b.email])) throw fail(409, 'An account with this email already exists.');
   const firmId = uuid(), userId = uuid(), ph = await hashPassword(b.password);
   await tx(async c => {
-    await c.query('INSERT INTO firms(id,name_enc) VALUES ($1,$2)', [firmId, enc(b.firmName)]);
+    await c.query('INSERT INTO firms(id,name_enc,trial_ends_at) VALUES ($1,$2,$3)', [firmId, enc(b.firmName), trialEnd()]);
     await c.query('INSERT INTO users(id,firm_id,email,password_hash,role,profile_enc) VALUES ($1,$2,$3,$4,$5,$6)',
       [userId, firmId, b.email, ph, 'owner', encJSON({ role: ROLES[0], name: b.name, firm: b.firmName, email: b.email, lic: '', addr: '', phone: '' })]);
     await acceptTerms(c, userId, req);
