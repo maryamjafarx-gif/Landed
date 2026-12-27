@@ -59,3 +59,43 @@ test('trial over → read-only (can view and export, not change); webhook activa
   await hook(subEvent('evt_2', firmId, 'canceled', '2026-12-27T12:00:00Z', { canceled_at: '2026-12-01T00:00:00Z' }));
   assert.equal((await s.get('/api/billing')).body.access, 'readonly');
 });
+
+test('per-consultant seats: the subscription is updated when the team changes', async () => {
+  const { syncSeats, seats } = await import('../server/lib/billing.js');
+  const s = await signup(app, 'seats@example.com');
+  const firmId = s.me.firm.id;
+  await pool.query("UPDATE firms SET sub_id='sub_9', sub_status='active', sub_price_id='pri_y', sub_quantity=1 WHERE id=$1", [firmId]);
+  config.billing.apiKey = 'test_api_key';
+  const calls = [];
+  const fake = async (url, opts) => { calls.push({ url, body: JSON.parse(opts.body) }); return { ok: true, status: 200 }; };
+  assert.equal(await syncSeats(firmId, fake), 'same');
+  await pool.query("INSERT INTO users(id,firm_id,email,password_hash,role,profile_enc) SELECT gen_random_uuid(), $1, 'second@example.com', password_hash, 'member', profile_enc FROM users WHERE email='seats@example.com'", [firmId]);
+  assert.equal(await seats(firmId), 2);
+  assert.equal(await syncSeats(firmId, fake), 'seats → 2');
+  assert.match(calls[0].url, /\/subscriptions\/sub_9$/);
+  assert.deepEqual(calls[0].body, { items: [{ price_id: 'pri_y', quantity: 2 }], proration_billing_mode: 'prorated_immediately' });
+  await pool.query("UPDATE users SET disabled=true WHERE email='second@example.com'");
+  assert.equal(await syncSeats(firmId, fake), 'seats → 1');
+  assert.equal((await s.get('/api/billing')).body.seats, 1);
+  config.billing.apiKey = '';
+});
+
+test('trial reminders: 3 days before, then on the last day, once each, in the owner’s language', async () => {
+  const { trialReminders } = await import('../server/lib/billing.js');
+  const s = await signup(app, 'remind@example.com');
+  await s.put('/api/me/lang', { lang: 'fr' });
+  await pool.query("UPDATE firms SET trial_ends_at = now() + interval '2 days 12 hours' WHERE id=$1", [s.me.firm.id]);
+  const sent = []; const send = m => { sent.push(m); return Promise.resolve(); };
+  await trialReminders(send);
+  const mine = () => sent.filter(m => m.to === 'remind@example.com');
+  assert.equal(mine().length, 1);
+  assert.match(mine()[0].subject, /dans 3/);
+  await trialReminders(send);
+  assert.equal(mine().length, 1); // not twice
+  await pool.query("UPDATE firms SET trial_ends_at = now() + interval '5 hours' WHERE id=$1", [s.me.firm.id]);
+  await trialReminders(send);
+  assert.equal(mine().length, 2);
+  assert.match(mine()[1].subject, /aujourd’hui/);
+  await trialReminders(send);
+  assert.equal(mine().length, 2);
+});

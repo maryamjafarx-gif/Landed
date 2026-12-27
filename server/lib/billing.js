@@ -3,7 +3,8 @@
 // subscription. We store only the subscription's status, never card details.
 import { createHmac } from 'node:crypto';
 import { config } from '../config.js';
-import { one, q } from '../db.js';
+import { one, many, q } from '../db.js';
+import { t, withLang } from '../../public/shared/i18n.js';
 import { safeEqual } from './crypto.js';
 
 const B = () => config.billing;
@@ -27,8 +28,14 @@ export const BILLING_EXEMPT = [/^POST \/api\/billing\//, /^POST \/api\/auth\/log
 
 export const trialEnd = () => new Date(Date.now() + B().trialDays * 86400_000);
 
+/** Seats = consultants who can sign in (turned-off accounts aren't billed). At least 1. */
+export async function seats(firmId) {
+  const r = await one('SELECT count(*)::int AS n FROM users WHERE firm_id=$1 AND NOT disabled', [firmId]);
+  return Math.max(1, r?.n || 1);
+}
+
 /** The public view of a firm's subscription, for the Billing page. */
-export function summary(f) {
+export function summary(f, seatCount = null) {
   const a = access(f);
   return {
     enabled: B().enabled,
@@ -42,6 +49,8 @@ export function summary(f) {
     renewsAt: f.sub_renews_at,
     cancelAt: f.sub_cancel_at,
     canManage: !!(f.sub_customer_id && B().apiKey),
+    seats: seatCount,
+    billedSeats: f.sub_quantity ?? null,
     access: a.level,
     reason: a.reason,
   };
@@ -75,9 +84,9 @@ export async function applyEvent(ev) {
   // Events can arrive out of order; never let an older one overwrite a newer state.
   if (ev.occurred_at && f.sub_updated_at && new Date(ev.occurred_at) < new Date(f.sub_updated_at)) return 'stale';
   const cancelAt = d.scheduled_change?.action === 'cancel' ? d.scheduled_change.effective_at : d.status === 'canceled' ? (d.canceled_at || d.current_billing_period?.ends_at) : null;
-  await q(`UPDATE firms SET sub_status=$2, sub_id=$3, sub_customer_id=$4, sub_price_id=$5, sub_renews_at=$6, sub_cancel_at=$7, sub_updated_at=$8 WHERE id=$1`,
+  await q(`UPDATE firms SET sub_status=$2, sub_id=$3, sub_customer_id=$4, sub_price_id=$5, sub_renews_at=$6, sub_cancel_at=$7, sub_updated_at=$8, sub_quantity=$9 WHERE id=$1`,
     [f.id, String(d.status || 'none'), d.id || null, d.customer_id || null, d.items?.[0]?.price?.id || null,
-      d.next_billed_at || d.current_billing_period?.ends_at || null, cancelAt || null, ev.occurred_at || new Date().toISOString()]);
+      d.next_billed_at || d.current_billing_period?.ends_at || null, cancelAt || null, ev.occurred_at || new Date().toISOString(), Number.isInteger(d.items?.[0]?.quantity) ? d.items[0].quantity : null]);
   return `firm ${f.id} → ${d.status}`;
 }
 
@@ -94,4 +103,63 @@ export async function portalUrl(f, fetchImpl = fetch) {
   const url = body?.data?.urls?.general?.overview;
   if (!url) throw Object.assign(new Error('Couldn’t open subscription management. Try again in a minute.'), { status: 502, expose: true });
   return url;
+}
+
+/**
+ * Keep the Paddle subscription billed for the right number of consultants.
+ * Called when someone joins or is turned on/off, and once a day for every firm.
+ * Paddle prorates: an added consultant is charged for the rest of the period, a removed one credited.
+ */
+export async function syncSeats(firmId, fetchImpl = fetch) {
+  if (!B().enabled || !B().apiKey) return 'off';
+  const f = await one('SELECT sub_id, sub_status, sub_price_id, sub_quantity FROM firms WHERE id=$1', [firmId]);
+  if (!f?.sub_id || !['active', 'trialing', 'past_due'].includes(f.sub_status) || !f.sub_price_id) return 'no subscription';
+  const n = await seats(firmId);
+  if (f.sub_quantity === n) return 'same';
+  const r = await fetchImpl(`${API()}/subscriptions/${encodeURIComponent(f.sub_id)}`, {
+    method: 'PATCH',
+    headers: { authorization: `Bearer ${B().apiKey}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ items: [{ price_id: f.sub_price_id, quantity: n }], proration_billing_mode: 'prorated_immediately' }),
+    signal: AbortSignal.timeout(15000),
+  }).catch(e => ({ ok: false, status: 0, e }));
+  if (!r.ok) { console.error(`[billing] couldn't update seats for firm ${firmId} to ${n} (HTTP ${r.status})`); return 'failed'; }
+  await q('UPDATE firms SET sub_quantity=$2 WHERE id=$1', [firmId, n]);
+  return `seats → ${n}`;
+}
+
+/** Email firm owners 3 days before their free trial ends, and on the day it ends. */
+export async function trialReminders(send) {
+  if (!B().enabled) return 0;
+  const due = await many(`SELECT f.id, f.trial_ends_at, f.trial_reminded, u.email, u.lang FROM firms f
+      JOIN users u ON u.firm_id=f.id AND u.role='owner' AND NOT u.disabled
+     WHERE f.sub_status='none' AND f.closed_at IS NULL AND f.trial_ends_at IS NOT NULL
+       AND ((f.trial_reminded IS NULL AND f.trial_ends_at BETWEEN now() AND now() + interval '3 days')
+         OR (coalesce(f.trial_reminded,'') <> 'end' AND f.trial_ends_at BETWEEN now() - interval '2 days' AND now() + interval '1 day'))`);
+  let n = 0;
+  for (const f of due) {
+    const last = new Date(f.trial_ends_at) - Date.now() < 86400_000;
+    const url = `${config.appUrl}/#billing`;
+    const mail = withLang(f.lang, () => {
+      const subject = last ? t('Your Landed free trial ends today') : t('Your Landed free trial ends in 3 days');
+      const body = last
+        ? t('Your free trial ends today. Choose a plan to keep adding and changing files. If you don’t, your files stay safe and you can still open and export them.')
+        : t('Your free trial ends in 3 days. Choose a plan now so your work isn’t interrupted. The yearly plan is the best value.');
+      return { subject, text: `${body}\n${url}`, html: { heading: subject, paras: [body], button: { label: t('Choose a plan'), url } } };
+    });
+    await send({ firmId: f.id, to: f.email, ...mail });
+    await q('UPDATE firms SET trial_reminded=$2 WHERE id=$1', [f.id, last ? 'end' : '3d']);
+    n++;
+  }
+  return n;
+}
+
+export function startBillingJobs(send) {
+  const run = async () => {
+    try {
+      await trialReminders(send);
+      for (const { id } of await many("SELECT id FROM firms WHERE sub_id IS NOT NULL AND sub_status IN ('active','trialing','past_due')")) await syncSeats(id);
+    } catch (e) { console.error('[billing] daily job failed', e); }
+  };
+  setTimeout(run, 90_000).unref();
+  setInterval(run, 6 * 3600_000).unref();
 }

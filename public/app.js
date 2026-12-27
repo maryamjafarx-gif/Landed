@@ -284,7 +284,14 @@ function vBilling() {
   const subscribed = ['active', 'trialing', 'past_due', 'paused'].includes(b.status) || (b.status === 'canceled' && b.access === 'full');
   if (subscribed) h += b.canManage ? `<div class="actions"><button class="pri" data-billportal="1">${t('Manage subscription')}</button></div><p class="mute">${t('Update your card, switch between monthly and yearly, download invoices or cancel — on Paddle’s secure page.')}</p>` : `<p class="mute">${t('To change or cancel, use the link in your Paddle receipt email.')}</p>`;
   else if (!b.configured) h += `<div class="notice">${t('Subscriptions aren’t set up on this server yet. The administrator needs to add the Paddle keys (see SETUP.md).')}</div>`;
-  else h += `<div class="plans"><div class="plan"><h3>${t('Monthly')}</h3><p class="mute">${t('Billed every month. Cancel any time.')}</p><button class="pri" data-checkout="monthly">${t('Subscribe monthly')}</button></div>${b.prices.yearly ? `<div class="plan"><h3>${t('Yearly')}</h3><p class="mute">${t('Billed once a year — usually two months free.')}</p><button class="pri" data-checkout="yearly">${t('Subscribe yearly')}</button></div>` : ''}</div><p class="mute">${t('Prices, taxes and the total are shown in the secure checkout before you pay. Payments are processed by Paddle, our reseller and merchant of record.')}</p>`;
+  else {
+    const seatTxt = b.seats > 1 ? t('Your firm has {n} consultants, so the price is multiplied by {n}.', { n: b.seats }) : t('Priced per consultant. Add teammates any time; they’re added to your bill automatically.');
+    const pr = PRICES || {};
+    const yearly = b.prices.yearly ? `<div class="plan best"><span class="tag ok">${t('Best value')}</span><h3>${t('Yearly')}</h3>${pr.yearly ? `<p class="price">${esc(pr.yearly)} <span class="mute">${t('per consultant / year')}</span></p>` : ''}<p class="mute">${pr.save ? t('Save {pct}% compared with paying monthly.', { pct: pr.save }) : t('Pay for 10 months, get 12.')}</p><button class="pri" data-checkout="yearly">${t('Subscribe yearly')}</button></div>` : '';
+    const monthly = `<div class="plan"><h3>${t('Monthly')}</h3>${pr.monthly ? `<p class="price">${esc(pr.monthly)} <span class="mute">${t('per consultant / month')}</span></p>` : ''}<p class="mute">${t('Billed every month. Cancel any time.')}</p><button data-checkout="monthly">${t('Subscribe monthly')}</button></div>`;
+    h += `<div class="plans">${yearly}${monthly}</div><p class="mute">${esc(seatTxt)} ${t('Prices, taxes and the total are shown in the secure checkout before you pay. Payments are processed by Paddle, our reseller and merchant of record.')}</p>`;
+    if (!PRICES) loadPrices(b);
+  }
   return h + `</div><div class="panel"><h2>${t('Questions')}</h2><p class="mute">${t('Your clients’ data stays yours whatever happens to the subscription: a firm without an active subscription can always open and export its files.')}</p></div>`;
 }
 let paddleReady = null;
@@ -301,11 +308,28 @@ function loadPaddle(b) {
     document.head.append(sc);
   });
 }
+/** Show real prices (in the visitor's currency, from Paddle) on the plan cards. Without them the cards still work. */
+let PRICES = null;
+async function loadPrices(b) {
+  PRICES = {};
+  try {
+    const P = await loadPaddle(b);
+    const items = [b.prices.monthly, b.prices.yearly].filter(Boolean).map(priceId => ({ priceId, quantity: 1 }));
+    const r = await P.PricePreview({ items });
+    const li = r?.data?.details?.lineItems || [];
+    const by = id => li.find(l => l.price?.id === id);
+    const m = by(b.prices.monthly), y = by(b.prices.yearly);
+    PRICES = { monthly: m?.formattedTotals?.subtotal, yearly: y?.formattedTotals?.subtotal };
+    const mv = +m?.totals?.subtotal, yv = +y?.totals?.subtotal;
+    if (mv > 0 && yv > 0 && yv < mv * 12) PRICES.save = Math.round((1 - yv / (mv * 12)) * 100);
+    if (location.hash === '#billing') render();
+  } catch { /* prices stay hidden; checkout shows them */ }
+}
 async function openCheckout(plan) {
   const b = BILL; setSaving(t('Opening secure checkout…'));
   try {
     const P = await loadPaddle(b);
-    P.Checkout.open({ items: [{ priceId: b.prices[plan], quantity: 1 }], customer: { email: b.email }, customData: { firm_id: b.firmId }, settings: { displayMode: 'overlay', locale: lang() } });
+    P.Checkout.open({ items: [{ priceId: b.prices[plan], quantity: b.seats || 1 }], customer: { email: b.email }, customData: { firm_id: b.firmId }, settings: { displayMode: 'overlay', locale: lang() } });
   } finally { setSaving(''); }
 }
 async function checkoutDone() {

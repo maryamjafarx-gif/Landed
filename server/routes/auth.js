@@ -9,7 +9,7 @@ import { enc, dec, encJSON, decJSON, uuid, randomToken, sha256 } from '../lib/cr
 import { hashPassword, verifyPassword, dummyVerify, passwordProblem, createSession, destroySession, requireAuth, requireOwner, loadSession, acceptTerms } from '../lib/auth.js';
 import { TERMS_VERSION, legalDoc } from '../lib/legal.js';
 import { t, lang, normLang, withLang } from '../../public/shared/i18n.js';
-import { summary as billingSummary, trialEnd } from '../lib/billing.js';
+import { summary as billingSummary, trialEnd, syncSeats } from '../lib/billing.js';
 import { audit } from '../lib/audit.js';
 import { securityAlert, checkNewDevice, recentEvents } from '../lib/alerts.js';
 import { watchStatus } from '../lib/watch.js';
@@ -164,6 +164,7 @@ r.post('/auth/accept-invite', async (req, res) => {
   });
   await checkNewDevice({ id: userId, firm_id: i.firm_id, email: i.email }, req);
   const csrf = await createSession(res, req, userId);
+  syncSeats(i.firm_id).catch(() => {}); // one more consultant on the subscription
   res.status(201).json(await me(userId, csrf));
 });
 
@@ -268,6 +269,7 @@ r.post('/team/:id/disable', auth, requireOwner, async (req, res) => {
   const u = await one('UPDATE users SET disabled=NOT disabled WHERE id=$1 AND firm_id=$2 RETURNING email, disabled', [req.params.id, req.user.firmId]);
   if (!u) throw fail(404, 'Not found.');
   if (u.disabled) await q('DELETE FROM sessions WHERE user_id=$1', [req.params.id]);
+  syncSeats(req.user.firmId).catch(() => {});
   await audit({ firmId: req.user.firmId, userId: req.user.id, action: 'team.access', detail: `${u.disabled ? 'Turned off' : 'Turned on'} access for ${u.email}`, ip: req.ip });
   res.json({ ok: true, disabled: u.disabled });
 });

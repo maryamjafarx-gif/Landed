@@ -3,6 +3,10 @@
 // Messages built around a value use {placeholders}; stored English messages with values inside
 // (security alert details) are matched by __patterns as [RegExp, French with $1…].
 export default {
+  'Your Landed free trial ends today': 'Votre essai gratuit de Landed se termine aujourd’hui',
+  'Your Landed free trial ends in 3 days': 'Votre essai gratuit de Landed se termine dans 3\u00A0jours',
+  'Your free trial ends today. Choose a plan to keep adding and changing files. If you don’t, your files stay safe and you can still open and export them.': 'Votre essai gratuit se termine aujourd’hui. Choisissez un forfait pour continuer à ajouter et à modifier des dossiers. Sinon, vos dossiers restent en sécurité et vous pouvez toujours les ouvrir et les exporter.',
+  'Your free trial ends in 3 days. Choose a plan now so your work isn’t interrupted. The yearly plan is the best value.': 'Votre essai gratuit se termine dans 3\u00A0jours. Choisissez un forfait dès maintenant pour ne pas interrompre votre travail. Le forfait annuel offre le meilleur rapport qualité-prix.',
   'That password is incorrect.': 'Ce mot de passe est incorrect.',
   'Type CLOSE in capital letters to confirm.': 'Tapez CLOSE en majuscules pour confirmer.',
   'Cancel your subscription on the Billing page first, so you are not charged again.': 'Annulez d’abord votre abonnement à la page Facturation pour ne plus être facturé.',

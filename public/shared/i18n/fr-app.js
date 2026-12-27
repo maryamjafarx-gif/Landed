@@ -2,6 +2,13 @@
 // Messages built around a value go in __patterns as [RegExp, French with $1…].
 // The consultant web app (public/app.js). Strings from shared/rules.js are in fr-rules.js.
 export default {
+  'Your firm has {n} consultants, so the price is multiplied by {n}.': 'Votre cabinet compte {n}\u00A0consultants\u00A0: le prix est donc multiplié par {n}.',
+  'Priced per consultant. Add teammates any time; they’re added to your bill automatically.': 'Prix par consultant. Ajoutez des collègues quand vous voulez\u00A0: ils sont ajoutés automatiquement à votre facture.',
+  'Best value': 'Meilleur rapport qualité-prix',
+  'per consultant / year': 'par consultant / an',
+  'per consultant / month': 'par consultant / mois',
+  'Save {pct}% compared with paying monthly.': 'Économisez {pct}\u00A0% par rapport au paiement mensuel.',
+  'Pay for 10 months, get 12.': 'Payez 10\u00A0mois, profitez-en 12.',
   'Close your firm’s account': 'Fermer le compte du cabinet',
   'Before closing, export every client file you need to keep (Review & export step → Download application package). Closing signs everyone in your firm out at once. All client files, documents and signatures are permanently deleted after 90 days.': 'Avant de fermer, exportez chaque dossier client à conserver (étape Révision et export → Télécharger la trousse de demande). La fermeture déconnecte immédiatement tout le monde dans votre cabinet. Tous les dossiers, documents et signatures sont supprimés définitivement après 90\u00A0jours.',
   'Your password': 'Votre mot de passe',

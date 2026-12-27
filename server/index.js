@@ -3,11 +3,12 @@ import { config, assertConfig } from './config.js';
 import { migrate } from './migrate.js';
 import { createApp } from './app.js';
 import { pool } from './db.js';
-import { mailConfigured } from './lib/email.js';
 import { aiConfigured, aiDescription } from './lib/ai.js';
 import { startSecurityJobs } from './lib/alerts.js';
 import { startWatchJob, watchUrls } from './lib/watch.js';
 import { startPurge } from './lib/purge.js';
+import { startBillingJobs } from './lib/billing.js';
+import { sendMail, layout, mailConfigured } from './lib/email.js';
 
 assertConfig();
 fs.mkdirSync(config.storageDir, { recursive: true, mode: 0o700 });
@@ -18,6 +19,7 @@ setInterval(() => pool.query('DELETE FROM sessions WHERE expires_at < now()').ca
 startSecurityJobs();
 startWatchJob();
 startPurge();
+startBillingJobs(m => sendMail({ ...m, html: layout(m.html) }));
 
 const server = createApp().listen(config.port, () => {
   console.log(`Landed running at ${config.appUrl} (port ${config.port})`);

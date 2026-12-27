@@ -5,14 +5,14 @@ import { one } from '../db.js';
 import { requireAuth, requireOwner } from '../lib/auth.js';
 import { audit } from '../lib/audit.js';
 import { fail } from '../lib/http.js';
-import { summary, portalUrl, verifySignature, applyEvent } from '../lib/billing.js';
+import { summary, portalUrl, verifySignature, applyEvent, seats, syncSeats } from '../lib/billing.js';
 
 const r = Router();
 const firm = id => one('SELECT * FROM firms WHERE id=$1', [id]);
 
 r.get('/billing', requireAuth(), async (req, res) => {
   const f = await firm(req.user.firmId);
-  res.json({ ...summary(f), email: req.user.email, firmId: f.id, owner: req.user.role === 'owner' });
+  res.json({ ...summary(f, await seats(f.id)), email: req.user.email, firmId: f.id, owner: req.user.role === 'owner' });
 });
 
 r.post('/billing/portal', requireAuth(), requireOwner, async (req, res) => {
@@ -36,6 +36,8 @@ export async function webhook(req, res) {
   let ev;
   try { ev = JSON.parse(raw); } catch { throw fail(400, 'Bad JSON.'); }
   const result = await applyEvent(ev);
+  // A new subscription may have been bought before the team grew: make sure every consultant is billed.
+  if (/^firm /.test(result)) syncSeats(result.split(' ')[1]).catch(() => {});
   if (config.env !== 'test') console.log(`Paddle ${ev.event_type} ${ev.event_id}: ${result}`);
   res.json({ ok: true });
 }

@@ -160,3 +160,4 @@ button.bad{background:#b0102a;color:#fff;border-color:#b0102a}
 .wrap p,.wrap li{overflow-wrap:break-word}
 .doc td,.wrap td{overflow-wrap:normal;word-break:normal}
 .brk{word-break:break-all}/* long emails and codes may wrap anywhere; names never do */
+.plan.best{border:2px solid var(--ok);order:-1}.plan .tag{margin-bottom:6px}.plan .price{font-size:22px;font-weight:700;margin:4px 0}.plan .price .mute{font-size:14px;font-weight:500}
