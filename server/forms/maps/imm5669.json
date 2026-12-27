@@ -1,0 +1,11 @@
+{
+  "code": "IMM 5669",
+  "edition": "05-2021",
+  "person": "pa",
+  "fields": {
+    "page1/familyName": "p.family",
+    "page1/givenName": "p.given",
+    "page1/birthDate3": "p.dob"
+  },
+  "left": "whether you are the principal applicant or a family member, your name in your native script, your parents' details, the background questions, education, personal history, memberships, government positions, military service, addresses for the past ten years, and the signatures and declaration."
+}

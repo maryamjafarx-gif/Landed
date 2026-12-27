@@ -1,0 +1,18 @@
+{
+  "code": "CIT 0001",
+  "edition": "08-2026",
+  "fields": {
+    "page1/section2/clientUCI": "a.uci:digits",
+    "page1/section4/BCSurname": "p.family",
+    "page1/section4/BCGivenName": "p.given",
+    "page1/section4/DOB": "p.dob",
+    "page1/section4/POB": "p.birthCity",
+    "page1/section4/gender/gender": "p.sex:sex",
+    "Page7/section12/familyName": "p.family",
+    "Page7/section12/givenName": "p.given",
+    "Page7/section12/email": "p.email",
+    "Page7/section12/confirmEmail": "p.email",
+    "Page7/section13/repInformation/companyName": "rep.firm"
+  },
+  "left": "the eligibility check, service language, certificate type and replacement details, country of birth (the form lists only Canada or Other), height, eye colour and other names, any requested name, date-of-birth or gender change, birth certificate changes, both parents' and grandparents' details, time lived in and absent from Canada, the other citizenship and employment questions, home and mailing addresses and phone numbers (IRCC splits them into parts), the representative's name, the declarations, and the signatures."
+}

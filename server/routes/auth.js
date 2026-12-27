@@ -6,7 +6,8 @@ import { generateSecret, generateURI, verify as totpVerify } from 'otplib';
 import { config, showLinks } from '../config.js';
 import { one, many, q, tx } from '../db.js';
 import { enc, dec, encJSON, decJSON, uuid, randomToken, sha256 } from '../lib/crypto.js';
-import { hashPassword, verifyPassword, dummyVerify, passwordProblem, createSession, destroySession, requireAuth, requireOwner, loadSession } from '../lib/auth.js';
+import { hashPassword, verifyPassword, dummyVerify, passwordProblem, createSession, destroySession, requireAuth, requireOwner, loadSession, acceptTerms } from '../lib/auth.js';
+import { TERMS_VERSION, legalDoc } from '../lib/legal.js';
 import { audit } from '../lib/audit.js';
 import { securityAlert, checkNewDevice, recentEvents } from '../lib/alerts.js';
 import { watchStatus } from '../lib/watch.js';
@@ -29,13 +30,15 @@ async function me(userId, csrf) {
     signature: dec(u.signature_enc),
     csrf,
     features: { email: mailConfigured(), ai: aiConfigured(), demo: config.demo },
+    terms: { current: TERMS_VERSION, accepted: u.terms_version, ok: u.terms_version === TERMS_VERSION },
   };
 }
 
 /* ---------- sign up / sign in ---------- */
 r.post('/auth/signup', async (req, res) => {
   if (!config.allowSignup) throw fail(403, 'New firm sign-up is turned off on this server.');
-  const b = parse(z.object({ firmName: str(200).min(1), name: str(200).min(1), email, password: z.string() }), req.body);
+  const b = parse(z.object({ firmName: str(200).min(1), name: str(200).min(1), email, password: z.string(), acceptTerms: z.boolean().optional() }), req.body);
+  if (b.acceptTerms !== true) throw fail(400, 'Please read and accept the Terms of Service and Privacy Policy.');
   const pp = passwordProblem(b.password, b.email); if (pp) throw fail(400, pp);
   if (await one('SELECT 1 FROM users WHERE email=$1', [b.email])) throw fail(409, 'An account with this email already exists.');
   const firmId = uuid(), userId = uuid(), ph = await hashPassword(b.password);
@@ -43,6 +46,7 @@ r.post('/auth/signup', async (req, res) => {
     await c.query('INSERT INTO firms(id,name_enc) VALUES ($1,$2)', [firmId, enc(b.firmName)]);
     await c.query('INSERT INTO users(id,firm_id,email,password_hash,role,profile_enc) VALUES ($1,$2,$3,$4,$5,$6)',
       [userId, firmId, b.email, ph, 'owner', encJSON({ role: ROLES[0], name: b.name, firm: b.firmName, email: b.email, lic: '', addr: '', phone: '' })]);
+    await acceptTerms(c, userId, req);
     await audit({ firmId, userId, action: 'firm.created', detail: `Firm account created by ${b.email}`, ip: req.ip }, c);
   });
   await checkNewDevice({ id: userId, firm_id: firmId, email: b.email }, req); // remember the first device
@@ -135,7 +139,8 @@ r.get('/auth/invite/:token', async (req, res) => {
   res.json({ email: i.email, firm: dec(i.name_enc) });
 });
 r.post('/auth/accept-invite', async (req, res) => {
-  const b = parse(z.object({ token: z.string().min(20), name: str(200).min(1), password: z.string() }), req.body);
+  const b = parse(z.object({ token: z.string().min(20), name: str(200).min(1), password: z.string(), acceptTerms: z.boolean().optional() }), req.body);
+  if (b.acceptTerms !== true) throw fail(400, 'Please read and accept the Terms of Service and Privacy Policy.');
   const i = await one('SELECT * FROM invites WHERE token_hash=$1 AND used_at IS NULL AND expires_at > now()', [sha256(b.token)]);
   if (!i) throw fail(400, 'This invitation is invalid or has expired.');
   const pp = passwordProblem(b.password, i.email); if (pp) throw fail(400, pp);
@@ -144,6 +149,7 @@ r.post('/auth/accept-invite', async (req, res) => {
   await tx(async c => {
     await c.query('INSERT INTO users(id,firm_id,email,password_hash,role,profile_enc) VALUES ($1,$2,$3,$4,$5,$6)', [userId, i.firm_id, i.email, await hashPassword(b.password), 'member', encJSON({ role: ROLES[0], name: b.name, email: i.email })]);
     await c.query('UPDATE invites SET used_at=now() WHERE token_hash=$1', [i.token_hash]);
+    await acceptTerms(c, userId, req);
     await audit({ firmId: i.firm_id, userId, action: 'team.joined', detail: `${i.email} joined the firm`, ip: req.ip }, c);
   });
   await checkNewDevice({ id: userId, firm_id: i.firm_id, email: i.email }, req);
@@ -154,6 +160,19 @@ r.post('/auth/accept-invite', async (req, res) => {
 /* ---------- signed-in user ---------- */
 const auth = requireAuth();
 r.get('/me', auth, async (req, res) => res.json(await me(req.user.id, req.csrf)));
+r.post('/me/accept-terms', auth, async (req, res) => {
+  await tx(async c => {
+    await acceptTerms(c, req.user.id, req);
+    await audit({ firmId: req.user.firmId, userId: req.user.id, action: 'terms.accepted', detail: `Accepted ${TERMS_VERSION}`, ip: req.ip }, c);
+  });
+  res.json(await me(req.user.id, req.csrf));
+});
+/* Public: the Terms of Service and Privacy Policy. */
+r.get('/legal/:doc', (req, res) => {
+  const d = legalDoc(req.params.doc, req.query.lang === 'fr' ? 'fr' : 'en');
+  if (!d) throw fail(404, 'Not found.');
+  res.set('Cache-Control', 'public, max-age=300').json(d);
+});
 r.get('/cities', auth, (req, res) => {
   const country = String(req.query.country || '').slice(0, 80), q = String(req.query.q || '').slice(0, 60);
   res.set('Cache-Control', 'private, max-age=3600').json({ cities: suggestCities(country, q), known: hasCities(country) });

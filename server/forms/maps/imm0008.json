@@ -1,0 +1,29 @@
+{
+  "code": "IMM 0008",
+  "edition": "11-2026",
+  "person": "pa",
+  "fields": {
+    "Page1/genDetails/q6/Prov": "a.prov:prov",
+    "Page1/genDetails/q7/CSQNum": "a.csq",
+    "Page1/PersonalDetails/q1/FamilyName": "p.family",
+    "Page1/PersonalDetails/q1/GivenName": "p.given",
+    "Page1/PersonalDetails/q3-4-5-6/UCI": "a.uci:digits",
+    "Page1/PersonalDetails/q3-4-5-6/Sex/Sex": "p.sex:sex",
+    "Page1/PersonalDetails/q7-8/DOB/DOBYYYY": "p.dob.y",
+    "Page1/PersonalDetails/q7-8/DOB/DOBMM": "p.dob.m",
+    "Page1/PersonalDetails/q7-8/DOB/DOBDD": "p.dob.d",
+    "Page1/PersonalDetails/q7-8/PlaceBirthCity": "p.birthCity",
+    "Page1/PersonalDetails/q7-8/PlaceBirthCountry": "p.birthCountry:country",
+    "Page1/PersonalDetails/q9/Citizenship1": "p.citizenship:country",
+    "Page1/PersonalDetails/q10/CurrentCOR/Row2/Country": "p.residence:country",
+    "Page1/PersonalDetails/q14/MaritalStatus/MaritalStatus": "p.marital:marital",
+    "Page1/PersonalDetails/q14/MaritalStatus/DateOfMarriage": "a.marriage",
+    "Page1/contactInformation/q5-6/Email": "p.email",
+    "Page1/passport/Passport/PassportNum/PassportNum": "p.passportNo",
+    "Page1/passport/Passport/CountryofIssue/CountryofIssue": "p.passportCountry:country",
+    "Page1/passport/Passport/IssueDate/IssueDate": "p.passportIssue",
+    "Page1/passport/Passport/ExpiryDate": "p.passportExpiry",
+    "Page1/educationOccupation/EduOccupation/currentOccupation": "p.occupation"
+  },
+  "left": "program and category, family size, language preferences, intended city, CSQ status and dates, aliases, height and eye colour, immigration status in your country of residence, date and place of last entry, previous countries of residence, spouse's name and previous relationships, mailing and residential addresses and phone numbers (IRCC splits them into parts), national ID and U.S. green card, education, intended occupation, languages, and the details of the spouse and dependants."
+}

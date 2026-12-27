@@ -1,0 +1,14 @@
+{
+  "code": "IMM 5283",
+  "edition": "06-2020",
+  "person": "pa",
+  "fields": {
+    "page1/titleSection/fileNumber": "a.uci:digits",
+    "page1/applicantName": "p.family",
+    "page1/applicantGivenName": "p.given",
+    "page1/applicantBrithDate": "p.dob",
+    "page1/applicantCitizenship": "p.citizenship",
+    "page1/applicantStatus": "a.status"
+  },
+  "left": "the client file number, the yes/no questions and the factors you want considered, the people you live with, your family in and outside Canada, the written answers explaining your humanitarian and compassionate reasons, establishment, best interests of any child and finances, and the signature."
+}

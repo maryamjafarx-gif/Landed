@@ -14,7 +14,7 @@ const profile = { role: 'RCIC (Class L2)', name: 'Jordan Lee', lic: 'R712345', f
 const bodyOf = x => ({ version: x.version, data: { app: x.app, fee: x.fee, sched: x.sched, disb: x.disb, docs: x.docs, lang: x.lang, disc: x.disc, stage: x.stage, transfer: x.transfer }, people: x.people.map(p => ({ id: p.id, role: p.role, rel: p.rel, c: p.c, travel: p.travel })) });
 
 test('auth: signup, me, logout, login, lockout message, weak password', async () => {
-  const weak = await request(app).post('/api/auth/signup').send({ firmName: 'X', name: 'Y', email: 'weak@example.com', password: 'short' });
+  const weak = await request(app).post('/api/auth/signup').send({ firmName: 'X', name: 'Y', email: 'weak@example.com', password: 'short', acceptTerms: true });
   assert.equal(weak.status, 400);
   const u = await signup(app, 'owner1@example.com');
   assert.equal(u.me.user.role, 'owner');
@@ -167,7 +167,7 @@ test('team invite and member access', async () => {
   assert.equal(r.status, 201);
   const token = r.body.devLink.split('invite=')[1];
   const m = request.agent(app);
-  const acc = await m.post('/api/auth/accept-invite').send({ token, name: 'Sam Staff', password: 'another long password' });
+  const acc = await m.post('/api/auth/accept-invite').send({ token, name: 'Sam Staff', password: 'another long password', acceptTerms: true });
   assert.equal(acc.status, 201);
   assert.equal(acc.body.user.role, 'member');
   const f = (await o.post('/api/files', { type: 'pgwp', where: 'in' })).body;

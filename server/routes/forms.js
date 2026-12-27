@@ -8,7 +8,7 @@ import { requireAuth } from '../lib/auth.js';
 import { audit } from '../lib/audit.js';
 import { checkBulkAccess } from '../lib/alerts.js';
 import * as storage from '../lib/storage.js';
-import { loadFile } from '../lib/files.js';
+import { loadFile, repFor } from '../lib/files.js';
 import { fail } from '../lib/http.js';
 import { OFFICIAL, pageFor, officialCode, checkUpload, fetchFromIrcc, fillForm } from '../lib/officialForms.js';
 import { MAPS } from '../forms/maps.js';
@@ -81,7 +81,8 @@ r.get('/files/:id/people/:pid/official/:code', async (req, res) => {
   if (!map) throw fail(400, `Landed can’t fill ${code} yet. Download the blank form and fill it in Adobe Reader.`);
   const b = await latest(req.user.firmId, code);
   if (!b) throw fail(409, `Add ${code} to your form library first.`);
-  const { values, notes } = map.build(x, p);
+  const { rep } = await repFor(x.ownerId);
+  const { values, notes } = map.build({ x, p, sp: x.people.find(q2 => q2.role === 'sp'), pa: x.people.find(q2 => q2.role === 'pa'), rep });
   const { buf, report } = await fillForm(await storage.get(b.storage_key), values);
   await audit({ firmId: req.user.firmId, fileId: x.id, userId: req.user.id, action: 'form.official_filled', detail: `Filled official ${code} for ${pname(p)} (${report.filled.length} boxes)`, ip: req.ip });
   await checkBulkAccess(req);

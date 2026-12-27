@@ -1,0 +1,13 @@
+{
+  "code": "IMM 5508",
+  "edition": "09-2026",
+  "person": "pa",
+  "fields": {
+    "Page1/PersonalInformation/Question3/Sex/RadioButtonList": "p.sex:sex",
+    "Page1/PersonalInformation/Question4/DOB": "p.dob",
+    "Page1/PersonalInformation/Question9/MaritalStatus/RadioButtonList": "p.marital:marital",
+    "Page1/PersonalInformation/Question14/Email": "p.email",
+    "Page4/C-ArrivalDetails/Question23/ArrivalDate": "a.claimDate"
+  },
+  "left": "your client ID, name, other names, place of birth, citizenship, height, weight and eye colour, addresses and phone numbers (this form does not keep these in its saved data, so type them in the form), language and interpreter, the questions about previous claims and assessments, your family members, personal history, arrival and travel documents, the risks you face on return, supporting documents, and the declaration."
+}

@@ -1,0 +1,10 @@
+{
+  "code": "IMM 5768",
+  "edition": "07-2024",
+  "person": "sp",
+  "fields": {
+    "page1/a1to6/yourFamilyName": "p.family",
+    "page1/a1to6/yourGivenName": "p.given"
+  },
+  "left": "whether a spouse or partner is co-signing and their details, the family-size counts and the names and dates of birth of everyone counted, the consents and SIN, employment status, and the income for each of the three tax years (from the notices of assessment)."
+}

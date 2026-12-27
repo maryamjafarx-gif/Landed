@@ -2,6 +2,7 @@ import { hash as argonHash, verify as argonVerify } from '@node-rs/argon2';
 import { config } from '../config.js';
 import { one, q } from '../db.js';
 import { randomToken, sha256, safeEqual } from './crypto.js';
+import { TERMS_VERSION, TERMS_EXEMPT } from './legal.js';
 
 export const COOKIE = config.isProd ? '__Host-landed' : 'landed_sid';
 
@@ -52,7 +53,7 @@ export async function destroySession(req, res) {
 export async function loadSession(req) {
   const t = parseCookies(req.headers.cookie)[COOKIE];
   if (!t) return null;
-  return one(`SELECT s.id_hash, s.stage, s.csrf, u.id AS user_id, u.firm_id, u.role, u.email, u.disabled
+  return one(`SELECT s.id_hash, s.stage, s.csrf, u.id AS user_id, u.firm_id, u.role, u.email, u.disabled, u.terms_version
               FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id_hash=$1 AND s.expires_at > now()`, [sha256(t)]);
 }
 
@@ -63,6 +64,9 @@ export function requireAuth(stage = 'full') {
       const s = await loadSession(req);
       if (!s || s.disabled || s.stage !== stage) return res.status(401).json({ error: 'Please sign in.' });
       if (!SAFE.has(req.method) && !safeEqual(req.get('x-csrf-token') || '', s.csrf)) return res.status(403).json({ error: 'Your session token is out of date. Reload the page.' });
+      if (stage === 'full' && s.terms_version !== TERMS_VERSION && !TERMS_EXEMPT.has(`${req.method} ${req.baseUrl}${req.path}`)) {
+        return res.status(403).json({ error: 'Please review and accept the updated Terms of Service and Privacy Policy.', terms: true });
+      }
       req.user = { id: s.user_id, firmId: s.firm_id, role: s.role, email: s.email };
       req.sessionId = s.id_hash;
       req.csrf = s.csrf;
@@ -72,3 +76,9 @@ export function requireAuth(stage = 'full') {
 }
 
 export const requireOwner = (req, res, next) => (req.user.role === 'owner' ? next() : res.status(403).json({ error: 'Only the firm owner can do this.' }));
+
+/** Record that a user accepted the current Terms of Service and Privacy Policy. */
+export async function acceptTerms(c, userId, req) {
+  await c.query('UPDATE users SET terms_version=$2, terms_accepted_at=now() WHERE id=$1', [userId, TERMS_VERSION]);
+  await c.query('INSERT INTO terms_acceptances(user_id, version, ip, user_agent) VALUES ($1,$2,$3,$4)', [userId, TERMS_VERSION, req.ip, String(req.get('user-agent') || '').slice(0, 300)]);
+}

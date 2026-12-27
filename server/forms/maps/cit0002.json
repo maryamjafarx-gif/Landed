@@ -1,0 +1,20 @@
+{
+  "code": "CIT 0002",
+  "edition": null,
+  "fields": {
+    "content/q3/UCI": "a.uci:digits",
+    "content/q4/familyName": "p.family",
+    "content/q4/givenName": "p.given",
+    "content/q4/q4D/DOBYear": "p.dob.y",
+    "content/q4/q4D/DOBMonth": "p.dob.m",
+    "content/q4/q4D/DOBDay": "p.dob.d",
+    "content/q4E/birthCountry": "p.birthCity",
+    "contentPart2/q7/Email/email": "p.email",
+    "contentPart2/q7/Email/confirmEmail": "p.email",
+    "contentPart2/q8/repInformation/companyName": "rep.firm",
+    "content/q4/q4C/gender": "p.sex:sex",
+    "content/q4E/Country": "p.birthCountry:country",
+    "contentPart2/q6/eyeColour": "p.marital:marital"
+  },
+  "left": "service language and accommodation, any name change, height and eye colour, home and mailing addresses and phone numbers (IRCC splits them into parts), the representative questions and the representative's name, the eligibility period and physical presence calculator, address history, SIN and tax consent, other citizenships, passports and travel documents, language proof, the prohibition questions, certificate type, the Elections Canada consents, and the signature."
+}

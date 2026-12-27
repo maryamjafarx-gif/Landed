@@ -16,12 +16,12 @@ export const OFFICIAL = {
   'IMM 5257': 'imm5257', 'IMM 5645': 'imm5645', 'IMM 1294': 'imm1294', 'IMM 5709': 'imm5709', 'IMM 1295': 'imm1295',
   'IMM 5710': 'imm5710', 'IMM 5708': 'imm5708', 'IMM 5476': 'imm5476', 'IMM 5373': 'imm5373', 'IMM 5444': 'imm5444',
   'IMM 5406': 'imm5406', 'IMM 5669': 'imm5669', 'IMM 5562': 'imm5562', 'IMM 5532': 'imm5532', 'IMM 1344': 'imm1344',
-  'IMM 5768': 'imm5768', 'IMM 5283': 'imm5283',
+  'IMM 5768': 'imm5768', 'IMM 5283': 'imm5283', 'IMM 0008': 'imm0008', 'IMM 5508': 'imm5508', 'CIT 0001': 'cit0001', 'CIT 0002': 'cit0002',
 };
 export const FORMS_HOME = `${BASE}/en/immigration-refugees-citizenship/services/application/application-forms-guides.html`;
 export const pageFor = code => (OFFICIAL[code] ? `${BASE}/en/immigration-refugees-citizenship/services/application/application-forms-guides/${OFFICIAL[code]}.html` : FORMS_HOME);
 /** Codes in Landed's catalogue may be combined ("IMM 5708 / 5709 / 5710"); the first real code is the form. */
-export const officialCode = code => { const m = /^(IMM|CIT)\s?(\d{4})/.exec(code || ''); return m && OFFICIAL[`${m[1]} ${m[2]}`] ? `${m[1]} ${m[2]}` : null; };
+export const officialCode = code => { const m = /^(IMM|CIT)\s?(\d{4})(?!\s*Sch)/.exec(code || ''); return m && OFFICIAL[`${m[1]} ${m[2]}`] ? `${m[1]} ${m[2]}` : null; };
 
 function run(args, input) {
   return new Promise((resolve, reject) => {

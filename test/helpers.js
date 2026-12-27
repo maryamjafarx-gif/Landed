@@ -24,7 +24,7 @@ export async function freshApp() {
 /** A signed-in agent with CSRF header helper. */
 export async function signup(app, email = `rep${Math.random().toString(36).slice(2, 7)}@example.com`, firmName = 'Test Firm') {
   const agent = request.agent(app);
-  const r = await agent.post('/api/auth/signup').send({ firmName, name: 'Jordan Lee', email, password: 'a long enough password 1' });
+  const r = await agent.post('/api/auth/signup').send({ firmName, name: 'Jordan Lee', email, password: 'a long enough password 1', acceptTerms: true });
   if (r.status !== 201) throw new Error('signup failed: ' + JSON.stringify(r.body));
   const csrf = r.body.csrf;
   const h = req => req.set('x-csrf-token', csrf);

@@ -1,0 +1,15 @@
+{
+  "code": "IMM 5476",
+  "edition": "11-2025",
+  "person": "pa",
+  "fields": {
+    "Page1/SectionA/familyName": "p.family",
+    "Page1/SectionA/givenName": "p.given",
+    "Page1/SectionA/DOB": "p.dob",
+    "Page1/SectionA/office": "p.email",
+    "Page1/SectionA/UCI": "a.uci:digits",
+    "Page1/SectionB/question7/organization": "rep.firm",
+    "Page1/SectionB/question7/email": "rep.email"
+  },
+  "left": "whether you are appointing, updating or cancelling, the type of application and application number, the representative's family and given names, the type of representative and membership ID number, the representative's address and phone and fax numbers (IRCC splits them into parts), and the signatures."
+}

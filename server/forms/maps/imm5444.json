@@ -1,0 +1,19 @@
+{
+  "code": "IMM 5444",
+  "edition": "09-2024",
+  "person": "pa",
+  "fields": {
+    "Page1/Section1/UCInumber": "a.uci:digits",
+    "Page1/Section2/SubSection1/landingFamilyName": "p.family",
+    "Page1/Section2/SubSection1/landingGivenName": "p.given",
+    "Page1/Section2/SubSection3/Gender": "p.sex:sex",
+    "Page1/Section2/SubSection4/DOB": "p.dob",
+    "Page1/Section2/SubSection4/citizencountry": "p.birthCountry:country",
+    "Page1/Section2/SubSection5/CountryTerritory": "p.citizenship:country",
+    "Page1/Section2/Email": "p.email",
+    "Page1/Section2/CurrentMaritalStatus": "p.marital:marital",
+    "Page1/Section2/SubSection13/DateMarried": "a.marriage",
+    "Page1/Section6/PRcardNumber": "a.prCard"
+  },
+  "left": "whether you are in or outside Canada and what you are applying for, language of correspondence, the date and place you became a permanent resident, any name different from your landing name, eye colour and height, other citizenships, home and mailing addresses and phone numbers (IRCC splits them into parts), the background questions, five-year address and work history, the residency obligation questions and absences from Canada, PR card issue date and loss details, the disclosure questions and SIN, the document checklist, and the signature."
+}

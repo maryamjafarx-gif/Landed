@@ -1,54 +1,108 @@
 // Which Landed value goes into which box of each official IRCC form.
-// Paths are inside the form's <xfa:data><form1>. Codes come from the form's own lists.
-// Add a form here once its paths are checked against the current edition.
-import { readFileSync } from 'node:fs';
+//
+// Each form has a small JSON file in ./maps/ (imm5257.json, ...):
+//   { "code": "IMM 5257", "edition": "09-2023", "fields": { "<path in the form's data>": "<source>" }, "left": "..." }
+//
+// A source says where the value comes from and how to write it:
+//   p.family          this form's person          sp.given / pa.dob   the sponsor / principal applicant
+//   a.uci             an application answer        rep.name           the representative's profile
+//   p.fullName        "FAMILY, Given" for a single name box
+//   p.dob.y / .m / .d one part of a date (YYYY, MM, DD)
+//   ...:country       choose from the box's own IRCC country list
+//   ...:sex  ...:marital  ...:prov  ...:status   choose from the box's own IRCC list
+//   ...:digits        digits only (UCI, phone)   ...:upper  capitals
+// Paths come from `python3 server/forms/xfa.py fields < form.pdf`. Boxes Landed has no
+// data for (background questions, addresses split into parts) are left for the consultant
+// and listed in "left".
+import { readFileSync, readdirSync } from 'node:fs';
 import { pv, av } from '../../public/shared/rules.js';
 
 const COUNTRY = JSON.parse(readFileSync(new URL('./ircc-countries.json', import.meta.url), 'utf8'));
-const SEX = { F: 'Female', M: 'Male', X: 'Unspecified', U: 'Unknown' };
+const SEX = { F: ['Female', 'F'], M: ['Male', 'M'], X: ['Unspecified', 'X', 'Another gender'], U: ['Unknown', 'U'] };
+const MARITAL_ALT = { 'Legally separated': 'Separated', 'Common-law': 'Common law', 'Annulled marriage': 'Annulled' };
 const MARITAL = { 'Annulled marriage': '09', 'Common-law': '03', Divorced: '04', 'Legally separated': '05', Married: '01', Single: '02', Unknown: '00', Widowed: '06' };
+const PROV = { Alberta: 'AB', 'British Columbia': 'BC', Manitoba: 'MB', 'New Brunswick': 'NB', 'Newfoundland and Labrador': 'NL', 'Northwest Territories': 'NT', 'Nova Scotia': 'NS', Nunavut: 'NU', Ontario: 'ON', 'Prince Edward Island': 'PE', 'Québec': 'QC', Saskatchewan: 'SK', Yukon: 'YT' };
+// IRCC's own spelling of a few countries, for boxes whose list has labels but no codes we know.
+const IRCC_NAME = { 'Türkiye': 'Turkey', 'Côte d’Ivoire': 'Ivory Coast', 'Czechia': 'Czech Republic', 'Eswatini': 'Swaziland' };
 
-const country = (name, list) => (COUNTRY[name] ? { v: COUNTRY[name], list } : null);
-const ymd = s => (/^\d{4}-\d{2}-\d{2}$/.test(s || '') ? s.split('-') : null);
+const SRC = /^(p|sp|pa|a|rep)\.(\w+)(?:\.(y|m|d))?(?::(\w+))?$/;
 
-/** Notes for values Landed can't place, so the consultant knows what to pick in Adobe Reader. */
-function countryNote(label, name) {
-  if (!name || COUNTRY[name]) return null;
-  if (name === 'United Kingdom') return `${label}: IRCC splits the UK (England, Scotland, Wales, Northern Ireland, or a type of British citizenship) — choose it in the form.`;
-  return `${label}: “${name}” has no IRCC code — choose it in the form.`;
+/** The raw value a source points at, or ''. */
+function raw(ctx, who, key) {
+  if (who === 'a') return av(ctx.x, key);
+  if (who === 'rep') return String(ctx.rep?.[key] || '');
+  const person = who === 'p' ? ctx.p : ctx[who];
+  if (!person) return '';
+  if (key === 'fullName') return [pv(person, 'family'), pv(person, 'given')].filter(Boolean).join(', ');
+  return pv(person, key);
 }
 
-export const MAPS = {
-  'IMM 5257': {
-    edition: '09-2023',
-    build(x, p) {
-      const P1 = 'Page1/PersonalDetails', PP = 'Page2/MaritalStatus/SectionA/Passport';
-      const v = {}, notes = [];
-      const put = (k, val) => { if (val) v[k] = val; };
-      put(`${P1}/Name/FamilyName`, pv(p, 'family'));
-      put(`${P1}/Name/GivenName`, pv(p, 'given'));
-      put(`${P1}/Sex/Sex`, SEX[pv(p, 'sex')] && { v: SEX[pv(p, 'sex')], list: 'GenderMelList' });
-      const dob = ymd(pv(p, 'dob'));
-      if (dob) { put(`${P1}/DOBYear`, dob[0]); put(`${P1}/DOBMonth`, dob[1]); put(`${P1}/DOBDay`, dob[2]); }
-      put(`${P1}/PlaceBirthCity`, pv(p, 'birthCity'));
-      put(`${P1}/PlaceBirthCountry`, country(pv(p, 'birthCountry'), 'CountryOfBirthList'));
-      put(`${P1}/Citizenship/Citizenship`, country(pv(p, 'citizenship'), 'CountryOfCitizenshipList'));
-      put(`${P1}/CurrentCOR/Row2/Country`, country(pv(p, 'residence'), 'CountryList'));
-      put(`${P1}/UCIClientID`, av(x, 'uci').replace(/\D/g, ''));
-      put('Page1/MaritalStatus/SectionA/MaritalStatus', MARITAL[pv(p, 'marital')] && { v: MARITAL[pv(p, 'marital')], list: 'MaritalStatusList' });
-      put(`${PP}/PassportNum/PassportNum`, pv(p, 'passportNo'));
-      put(`${PP}/CountryofIssue/CountryofIssue`, country(pv(p, 'passportCountry'), 'CountryOfIssueList'));
-      put(`${PP}/IssueDate/IssueDate`, pv(p, 'passportIssue'));
-      put(`${PP}/ExpiryDate`, pv(p, 'passportExpiry'));
-      put('Page2/ContactInformation/contact/FaxEmail/Email', pv(p, 'email'));
-      put('Page3/DetailsOfVisit/PurposeRow1/HowLongStay/FromDate', av(x, 'from'));
-      put('Page3/DetailsOfVisit/PurposeRow1/HowLongStay/ToDate', av(x, 'to'));
-      put('Page3/DetailsOfVisit/PurposeRow1/Funds/Funds', av(x, 'funds'));
-      put('Page3/Occupation/OccupationRow1/Occupation/Occupation', pv(p, 'occupation'));
-      for (const [l, k] of [['Country of birth', 'birthCountry'], ['Citizenship', 'citizenship'], ['Country of residence', 'residence'], ['Passport issuing country', 'passportCountry']]) { const n = countryNote(l, pv(p, k)); if (n) notes.push(n); }
-      notes.push('Not filled by Landed: mailing address and phone (IRCC splits them into parts), purpose of visit, contacts in Canada, education, work history beyond the current job, and the background questions. Complete these in Adobe Reader.');
-      return { values: v, notes };
-    },
-  },
-};
+/** Turn one source into what xfa.py writes: a string, or {pick: [...]} for list boxes. */
+export function resolve(src, ctx) {
+  const m = SRC.exec(src);
+  if (!m) throw new Error(`Bad map source: ${src}`);
+  const [, who, key, part, type] = m;
+  let v = raw(ctx, who, key).trim();
+  if (!v) return null;
+  if (part) {
+    const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+    if (!d) return null;
+    v = { y: d[1], m: d[2], d: d[3] }[part];
+  }
+  switch (type) {
+    case 'country': return { pick: [COUNTRY[v], IRCC_NAME[v], v].filter(Boolean) };
+    case 'sex': return SEX[v] ? { pick: SEX[v] } : null;
+    case 'marital': return MARITAL[v] ? { pick: [MARITAL[v], v, MARITAL_ALT[v]].filter(Boolean) } : null;
+    case 'prov': return { pick: [PROV[v], v].filter(Boolean) };
+    case 'status': return { pick: [v] };
+    case 'digits': return v.replace(/\D/g, '') || null;
+    case 'upper': return v.toUpperCase();
+    case undefined: return v;
+    default: throw new Error(`Bad map type: ${type}`);
+  }
+}
+
+const COUNTRY_KEYS = [['birthCountry', 'Country of birth'], ['citizenship', 'Citizenship'], ['residence', 'Country of residence'], ['passportCountry', 'Passport issuing country']];
+function countryNotes(map, ctx) {
+  const notes = [];
+  const who = new Set(Object.values(map.fields).filter(s => s.endsWith(':country')).map(s => s.split('.')[0]));
+  for (const w of who) {
+    const person = w === 'p' ? ctx.p : ctx[w];
+    if (!person) continue;
+    for (const [k, label] of COUNTRY_KEYS) {
+      const name = pv(person, k);
+      if (!name || COUNTRY[name]) continue;
+      notes.push(name === 'United Kingdom'
+        ? `${label}: IRCC splits the UK (England, Scotland, Wales, Northern Ireland, or a type of British citizenship) — choose it in the form.`
+        : `${label}: “${name}” has no IRCC code — choose it in the form.`);
+    }
+  }
+  return [...new Set(notes)];
+}
+
+function load() {
+  const dir = new URL('./maps/', import.meta.url);
+  const out = {};
+  for (const f of readdirSync(dir).filter(n => n.endsWith('.json')).sort()) {
+    const map = JSON.parse(readFileSync(new URL(f, dir), 'utf8'));
+    for (const s of Object.values(map.fields)) if (!SRC.test(s)) throw new Error(`${f}: bad source ${s}`);
+    out[map.code] = {
+      ...map,
+      /** ctx: { x: file, p: this form's person, sp, pa: sponsor and principal applicant, rep: representative profile } */
+      build(ctx) {
+        const values = {};
+        for (const [path, src] of Object.entries(map.fields)) {
+          const v = resolve(src, ctx);
+          if (v != null) values[path] = v;
+        }
+        const notes = countryNotes(map, ctx);
+        if (map.left) notes.push(`Not filled by Landed: ${map.left} Complete these in Adobe Reader.`);
+        return { values, notes };
+      },
+    };
+  }
+  return out;
+}
+
+export const MAPS = load();
 export const fillable = code => !!MAPS[code];

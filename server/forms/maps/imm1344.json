@@ -1,0 +1,28 @@
+{
+  "code": "IMM 1344",
+  "edition": "09-2024",
+  "person": "sp",
+  "fields": {
+    "Part1/SponsorDetails/genDetails/q4/PAFamilyName": "pa.family",
+    "Part1/SponsorDetails/genDetails/q4/PAGivenName": "pa.given",
+    "Part1/SponsorDetails/genDetails/PADOB/DOBYear": "pa.dob.y",
+    "Part1/SponsorDetails/genDetails/PADOB/DOBMonth": "pa.dob.m",
+    "Part1/SponsorDetails/genDetails/PADOB/DOBDay": "pa.dob.d",
+    "Part1/SponsorDetails/genDetails/q5New/RelationFrom": "a.relStart",
+    "Part1/SponsorDetails/q1/FamilyName": "p.family",
+    "Part1/SponsorDetails/q1/GivenName": "p.given",
+    "Part1/SponsorDetails/q3-4-5/sex/Sex": "p.sex:sex",
+    "Part1/SponsorDetails/q3-4-5/dob/DOBYear": "p.dob.y",
+    "Part1/SponsorDetails/q3-4-5/dob/DOBMonth": "p.dob.m",
+    "Part1/SponsorDetails/q3-4-5/dob/DOBDay": "p.dob.d",
+    "Part1/SponsorDetails/q3-4-5/pob/PlaceBirthCity": "p.birthCity",
+    "Part1/SponsorDetails/q3-4-5/pob/PlaceBirthCountry": "p.birthCountry:country",
+    "Part1/SponsorDetails/q8New/a-b/MaritalStatus": "p.marital:marital",
+    "Part1/SponsorDetails/q8New/a-b/DateOfMarriage": "a.marriage",
+    "Part1/SponsorDetails/q8New/a-b/MarriageDate/FromYr": "a.marriage.y",
+    "Part1/SponsorDetails/q8New/a-b/MarriageDate/FromMM": "a.marriage.m",
+    "Part1/SponsorDetails/q8New/a-b/MarriageDate/FromDD": "a.marriage.d",
+    "Part1/SponsorContactInfo/q5-6/Email/Email": "p.email"
+  },
+  "left": "language preference, co-signer choice, the relationship of the applicant to the sponsor, the sponsor's status in Canada, UCI and date status was obtained, current spouse's name, previous relationships, mailing and residential address and phone numbers (IRCC splits them into parts), residency, the eligibility questions, the whole co-signer section, and the signatures."
+}

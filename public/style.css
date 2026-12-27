@@ -105,3 +105,10 @@ ul.combo li{padding:8px 10px;border-radius:7px;cursor:pointer}ul.combo li.on,ul.
 .field.bad input,.field.bad select{border-color:#c4122f}.hint.err{color:light-dark(#b0102a,#ff7a8a)}
 .official{margin:10px 0 8px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--panel) 92%,var(--acc))}
 ol.steps{margin:8px 0;padding-left:20px}ol.steps li{margin:6px 0}
+label.chk.agree{display:flex;gap:10px;align-items:flex-start;font-weight:400;margin:14px 0 4px;line-height:1.45}
+label.chk.agree input{width:20px;height:20px;flex:none;margin-top:1px}
+.legal-links{text-align:center;font-size:13px;margin-top:10px}
+.legal-links a{color:var(--mute)}
+.view.legal .panel{max-width:760px;margin:0 auto}
+.view.legal h2{font-size:17px;margin-top:22px}
+.view.legal li{margin:4px 0}

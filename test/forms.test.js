@@ -44,17 +44,18 @@ test('fill: answers written, still encrypted, original bytes kept, codes checked
 
 test('codes, IRCC pages, blocked download, IMM 5257 map', async () => {
   assert.equal(officialCode('IMM 5708 / 5709 / 5710'), 'IMM 5708');
-  assert.equal(officialCode('IMM 0008'), null);
+  assert.equal(officialCode('IMM 0008'), 'IMM 0008');
+  assert.equal(officialCode('IMM 6000'), null);
   assert.match(pageFor('IMM 5257'), /application-forms-guides\/imm5257\.html$/);
   await assert.rejects(fetchFromIrcc('IMM 5257', { fetchImpl: async () => { throw new Error('reset'); } }), e => e.blocked === true);
   const x = { app: { uci: { v: '1234-5678' }, funds: { v: '9000' } } };
   const p = { c: { family: { v: 'AYDIN' }, sex: { v: 'F' }, dob: { v: '1994-03-18' }, birthCountry: { v: 'Türkiye' }, citizenship: { v: 'United Kingdom' }, marital: { v: 'Married' } } };
-  const { values, notes } = MAPS['IMM 5257'].build(x, p);
+  const { values, notes } = MAPS['IMM 5257'].build({ x, p, pa: p });
   assert.equal(values['Page1/PersonalDetails/DOBMonth'], '03');
-  assert.deepEqual(values['Page1/PersonalDetails/PlaceBirthCountry'], { v: '045', list: 'CountryOfBirthList' });
-  assert.deepEqual(values['Page1/PersonalDetails/Sex/Sex'], { v: 'Female', list: 'GenderMelList' });
+  assert.deepEqual(values['Page1/PersonalDetails/PlaceBirthCountry'], { pick: ['045', 'Turkey', 'Türkiye'] });
+  assert.deepEqual(values['Page1/PersonalDetails/Sex/Sex'], { pick: ['Female', 'F'] });
   assert.equal(values['Page1/PersonalDetails/UCIClientID'], '12345678');
-  assert.equal(values['Page1/PersonalDetails/Citizenship/Citizenship'], undefined);
+  assert.deepEqual(values['Page1/PersonalDetails/Citizenship/Citizenship'], { pick: ['United Kingdom'] });
   assert.ok(notes.some(n => /Citizenship: IRCC splits the UK/.test(n)));
 });
 
@@ -78,4 +79,14 @@ test('library routes: upload checked, then a filled form for a visitor visa file
   assert.match(decodeURIComponent(res.headers['x-landed-notes']), /Adobe Reader/);
   const nope = await u.get(`/api/files/${x.id}/people/${pa.id}/official/IMM-1294`);
   assert.equal(nope.status, 400);
+});
+
+test('every official form has a map; schedules are not mistaken for the main form', async () => {
+  const { OFFICIAL } = await import('../server/lib/officialForms.js');
+  for (const code of Object.keys(OFFICIAL)) assert.ok(MAPS[code], `${code} has a map`);
+  assert.equal(officialCode('IMM 0008 Sch 2'), null);
+  const { resolve } = await import('../server/forms/maps.js');
+  const p = { c: { family: { v: 'AYDIN' }, given: { v: 'SELIN' }, marital: { v: 'Legally separated' } } };
+  assert.equal(resolve('p.fullName', { p }), 'AYDIN, SELIN');
+  assert.deepEqual(resolve('p.marital:marital', { p }), { pick: ['05', 'Legally separated', 'Separated'] });
 });

@@ -1,0 +1,10 @@
+{
+  "code": "IMM 5562",
+  "edition": "07-2024",
+  "person": "pa",
+  "fields": {
+    "Page1/Name/Item1/FamilyName": "p.family",
+    "Page1/Name/Item1/GivenNames": "p.given"
+  },
+  "left": "your trips in the past ten years or since age 18, whichever is shorter (dates, length, destination and purpose) or the \"did not travel\" box, the sections for family members, and the signature."
+}

@@ -41,6 +41,7 @@ async function api(method, path, body, { raw = false } = {}) {
   const data = r.headers.get('content-type')?.includes('json') ? await r.json() : {};
   // Session expired while working: go back to sign-in (only once — never loop on /me).
   if (r.status === 401 && ME && !path.startsWith('/auth') && path !== '/me') { ME = null; X = null; LIB = null; route(); throw new Error('Your session ended. Please sign in again.'); }
+  if (r.status === 403 && data.terms && ME) { ME.terms = { ...ME.terms, ok: false }; route(); }
   if (!r.ok) throw Object.assign(new Error(data.error || `Request failed (${r.status})`), { status: r.status });
   return data;
 }
@@ -116,8 +117,10 @@ async function route() {
   if (!ME) {
     try { ME = await api('GET', '/me'); } catch { ME = null; }
   }
+  if (h === '#terms' || h === '#privacy') return renderLegal(h.slice(1));
   if (!ME) return renderAuth(m ? m[1] : h === '#signup' ? 'signup' : h === '#forgot' ? 'forgot' : 'login', m?.[2]);
   if (m) { history.replaceState(null, '', '#home'); }
+  if (ME.terms && !ME.terms.ok) return renderTermsGate();
   const fm = h.match(/^#\/files\/([0-9a-f-]{36})\/(\w+)/);
   if (fm) {
     if (!X || X.id !== fm[1]) { try { await saveNow(); X = await api('GET', `/files/${fm[1]}`); pi = 0; editSeq = savedSeq = 0; } catch (e) { toast(e.message, true); return go('#home'); } }
@@ -151,7 +154,7 @@ async function renderAuth(mode, token) {
   if (mode === 'totp') body = `<h1>2-step verification</h1><p class="mute">Enter the 6-digit code from your authenticator app.</p>
     <form id="fTotp"><label>Code<input id="code" inputmode="numeric" autocomplete="one-time-code" pattern="\\d{6}" maxlength="6" required></label><p class="formerr" id="err"></p><button class="pri">Verify</button></form>`;
   if (mode === 'signup') body = `<h1>Create your firm</h1><p class="mute">You’ll be the firm owner and can invite your team.</p>
-    <form id="fSignup"><label>Firm name<input id="firmName" required></label><label>Your full name<input id="name" autocomplete="name" required></label><label>Email<input id="email" type="email" autocomplete="username" required></label>${pw('password', 'Password (12+ characters)', 'new-password')}<p class="formerr" id="err"></p><button class="pri">Create account</button></form>
+    <form id="fSignup"><label>Firm name<input id="firmName" required></label><label>Your full name<input id="name" autocomplete="name" required></label><label>Email<input id="email" type="email" autocomplete="username" required></label>${pw('password', 'Password (12+ characters)', 'new-password')}<label class="chk agree"><input type="checkbox" id="agree" required> <span>I have read and agree to the <a href="#terms" target="_blank" rel="noopener">Terms of Service</a> and the <a href="#privacy" target="_blank" rel="noopener">Privacy Policy</a>.</span></label><p class="formerr" id="err"></p><button class="pri">Create account</button></form>
     <div class="links"><a href="#login">I already have an account</a></div>`;
   if (mode === 'forgot') body = `<h1>Reset password</h1><p class="mute">We’ll email you a link to choose a new password.</p>
     <form id="fForgot"><label>Email<input id="email" type="email" autocomplete="username" required></label><p class="formerr" id="err"></p><button class="pri">Send reset link</button></form><div class="links"><a href="#login">Back to sign in</a></div>`;
@@ -159,12 +162,53 @@ async function renderAuth(mode, token) {
   if (mode === 'invite') {
     try { authInfo = await api('GET', `/auth/invite/${token}`); } catch (e) { authInfo = { error: e.message }; }
     body = authInfo.error ? `<h1>Invitation</h1><p>${esc(authInfo.error)}</p><div class="links"><a href="#login">Sign in</a></div>`
-      : `<h1>Join ${esc(authInfo.firm)}</h1><p class="mute">Create your account for ${esc(authInfo.email)}.</p><form id="fInvite" data-token="${esc(token)}"><label>Your full name<input id="name" autocomplete="name" required></label>${pw('password', 'Password (12+ characters)', 'new-password')}<p class="formerr" id="err"></p><button class="pri">Create account</button></form>`;
+      : `<h1>Join ${esc(authInfo.firm)}</h1><p class="mute">Create your account for ${esc(authInfo.email)}.</p><form id="fInvite" data-token="${esc(token)}"><label>Your full name<input id="name" autocomplete="name" required></label>${pw('password', 'Password (12+ characters)', 'new-password')}<label class="chk agree"><input type="checkbox" id="agree" required> <span>I have read and agree to the <a href="#terms" target="_blank" rel="noopener">Terms of Service</a> and the <a href="#privacy" target="_blank" rel="noopener">Privacy Policy</a>.</span></label><p class="formerr" id="err"></p><button class="pri">Create account</button></form>`;
   }
-  $('#main').innerHTML = `<div class="auth view"><div class="panel">${body}</div><p class="sample" style="text-align:center">Client information is encrypted at rest and every action is recorded in an audit trail.</p></div>`;
+  $('#main').innerHTML = `<div class="auth view"><div class="panel">${body}</div><p class="sample" style="text-align:center">Client information is encrypted at rest and every action is recorded in an audit trail.</p>${legalLinks()}</div>`;
   ($('#main input') || {}).focus?.();
 }
 const val = id => $('#' + id)?.value.trim() || '';
+
+/* ---------- Terms of Service and Privacy Policy ---------- */
+const legalLinks = () => `<p class="legal-links"><a href="#terms">Terms of Service</a> · <a href="#privacy">Privacy Policy</a></p>`;
+/** Just enough Markdown for the legal texts: headings, lists, quotes, bold. Escaped first. */
+function md(text) {
+  const inline = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+  const out = []; let para = [], list = [];
+  const flush = () => {
+    if (para.length) out.push(`<p>${inline(para.join(' '))}</p>`);
+    if (list.length) out.push(`<ul>${list.map(l => `<li>${inline(l)}</li>`).join('')}</ul>`);
+    para = []; list = [];
+  };
+  for (const line of text.split('\n')) {
+    if (!line.trim()) flush();
+    else if (line.startsWith('## ')) { flush(); out.push(`<h2>${inline(line.slice(3))}</h2>`); }
+    else if (line.startsWith('> ')) { flush(); out.push(`<div class="notice">${inline(line.slice(2))}</div>`); }
+    else if (line.startsWith('- ')) { if (para.length) flush(); list.push(line.slice(2)); }
+    else { if (list.length) flush(); para.push(line); }
+  }
+  flush();
+  return out.join('');
+}
+async function renderLegal(doc) {
+  $('#band').className = 'band home';
+  $('#band').innerHTML = `<div class="top"><span class="brand">LANDED · IRCC form studio</span></div>`;
+  let d;
+  try { d = await api('GET', `/legal/${doc}`); } catch (e) { d = { title: 'Unavailable', body: e.message, version: '' }; }
+  const back = ME ? '#home' : (history.length > 1 ? 'javascript:history.back()' : '#login');
+  $('#main').innerHTML = `<div class="view legal"><div class="panel"><h1>${esc(d.title)}</h1><p class="mute">Version ${esc(d.version)}</p>${md(d.body)}<div class="actions"><a class="btn" href="${back}">Back</a></div></div>${legalLinks()}</div>`;
+  scrollTo(0, 0);
+}
+function renderTermsGate() {
+  $('#band').className = 'band home';
+  $('#band').innerHTML = `<div class="top"><span class="brand">LANDED · IRCC form studio</span></div>`;
+  const first = !ME.terms.accepted;
+  $('#main').innerHTML = `<div class="auth view"><div class="panel"><h1>${first ? 'Before you continue' : 'We’ve updated our terms'}</h1>
+    <p>${first ? 'Please read and accept the Terms of Service and Privacy Policy to use Landed.' : 'The Terms of Service or Privacy Policy changed since you last accepted them. Please review them to keep using Landed.'}</p>
+    <p><a href="#terms" target="_blank" rel="noopener">Read the Terms of Service</a><br><a href="#privacy" target="_blank" rel="noopener">Read the Privacy Policy</a></p>
+    <form id="fTerms"><label class="chk agree"><input type="checkbox" id="agree" required> <span>I have read and agree to the Terms of Service and the Privacy Policy.</span></label><p class="formerr" id="err"></p><button class="pri">Accept and continue</button></form>
+    <div class="links"><a href="#" data-act="logout">Sign out instead</a></div></div></div>`;
+}
 document.addEventListener('submit', async e => {
   const f = e.target; if (!f.id?.startsWith('f')) return;
   e.preventDefault();
@@ -174,10 +218,11 @@ document.addEventListener('submit', async e => {
   try {
     if (f.id === 'fLogin') { const r = await api('POST', '/auth/login', { email: val('email'), password: $('#password').value }); if (r.totpRequired) return renderAuth('totp'); ME = r; go('#home'); }
     if (f.id === 'fTotp') { ME = await api('POST', '/auth/totp', { code: val('code') }); go('#home'); }
-    if (f.id === 'fSignup') { ME = await api('POST', '/auth/signup', { firmName: val('firmName'), name: val('name'), email: val('email'), password: $('#password').value }); go('#profile'); toast('Welcome to Landed. Start with your practitioner profile.'); }
+    if (f.id === 'fSignup') { ME = await api('POST', '/auth/signup', { firmName: val('firmName'), name: val('name'), email: val('email'), password: $('#password').value, acceptTerms: $('#agree').checked }); go('#profile'); toast('Welcome to Landed. Start with your practitioner profile.'); }
     if (f.id === 'fForgot') { await api('POST', '/auth/forgot', { email: val('email') }); $('#main .panel').innerHTML = '<h1>Check your email</h1><p>If an account exists for that address, a reset link is on its way. It expires in 1 hour.</p><div class="links"><a href="#login">Back to sign in</a></div>'; }
     if (f.id === 'fReset') { await api('POST', '/auth/reset', { token: f.dataset.token, password: $('#password').value }); toast('Password saved. Sign in with your new password.'); history.replaceState(null, '', '#login'); renderAuth('login'); }
-    if (f.id === 'fInvite') { ME = await api('POST', '/auth/accept-invite', { token: f.dataset.token, name: val('name'), password: $('#password').value }); history.replaceState(null, '', '#profile'); route(); }
+    if (f.id === 'fInvite') { ME = await api('POST', '/auth/accept-invite', { token: f.dataset.token, name: val('name'), password: $('#password').value, acceptTerms: $('#agree').checked }); history.replaceState(null, '', '#profile'); route(); }
+    if (f.id === 'fTerms') { ME = await api('POST', '/me/accept-terms'); toast('Thank you. You’re all set.'); route(); }
     if (f.id === 'fPw') { await api('POST', '/me/password', { current: $('#pwCur').value, password: $('#pwNew').value }); toast('Password changed. Other devices were signed out.'); f.reset(); }
     if (f.id === 'fTotpOn') { ME = await api('POST', '/me/totp/enable', { code: val('totpCode') }); flash.totp = null; toast('2-step verification is on.'); render(); }
     if (f.id === 'fTotpOff') { ME = await api('POST', '/me/totp/disable', { password: $('#totpPw').value }); toast('2-step verification is off.'); render(); }
@@ -280,10 +325,22 @@ function vForms() {
 <div class="panel"><h2>Supporting documents</h2>${t.docs.map(d => `<label class="check"><input type="checkbox" data-doc="${esc(d)}" ${x.docs[d] ? 'checked' : ''}><span>${esc(d)}</span></label>`).join('')}<p class="mute" id="docCount">${t.docs.filter(d => x.docs[d]).length} of ${t.docs.length} collected</p></div></div></div>`;
 }
 /* ---------- official IRCC forms ---------- */
-const offCode = code => { const m = /^(IMM|CIT)\s?(\d{4})/.exec(code || ''); const c = m && `${m[1]} ${m[2]}`; return c && LIB?.some(f => f.code === c) ? c : null; };
+const offCode = code => { const m = /^(IMM|CIT)\s?(\d{4})(?!\s*Sch)/.exec(code || ''); const c = m && `${m[1]} ${m[2]}`; return c && LIB?.some(f => f.code === c) ? c : null; };
 const offKey = c => c.replace(' ', '-');
+const IRCC = 'https://www.canada.ca/en/immigration-refugees-citizenship/services';
+const OTHER_PAGES = {
+  eTA: `${IRCC}/visit-canada/eta/apply.html`, IEC: `${IRCC}/work-canada/iec.html`, 'IRCC portal': `${IRCC}/application/account.html`,
+  'CIT 0002': `${IRCC}/canadian-citizenship/become-canadian-citizen/apply.html`,
+  'Basis of Claim': 'https://irb.gc.ca/en/forms/Pages/index.aspx', 'IRB counsel': 'https://irb.gc.ca/en/forms/Pages/index.aspx',
+};
+/** Where to get a form Landed doesn't keep as a PDF (online applications, portal, IRB forms, or a PDF IRCC isn't publishing). */
+function otherFormHTML(fm) {
+  const url = OTHER_PAGES[fm.code] || `${IRCC}/application/application-forms-guides.html`;
+  const what = fm.ch === 'online' || fm.ch === 'portal' ? 'Apply on IRCC’s website' : OTHER_PAGES[fm.code] ? 'Get this form' : 'Find this form on IRCC’s forms page';
+  return `<div class="row" style="margin:8px 0"><a class="btn" href="${esc(url)}" target="_blank" rel="noopener">${what} ↗</a></div>`;
+}
 function officialHTML(p, fm) {
-  const c = offCode(fm.code); if (!c) return '';
+  const c = offCode(fm.code); if (!c) return fm.agr ? '' : otherFormHTML(fm);
   const f = LIB.find(q => q.code === c), k = offKey(c), help = flash.offHelp?.[c], notes = flash.offNotes?.[p.id + c];
   let h = `<div class="official"><div class="row sp"><b>Official IRCC form</b>${f.blank ? `<span class="tag ok">In your library${f.blank.edition ? ' · edition ' + esc(f.blank.edition) : ''}</span>` : '<span class="tag warn">Not in your library yet</span>'}</div>`;
   if (f.blank) {

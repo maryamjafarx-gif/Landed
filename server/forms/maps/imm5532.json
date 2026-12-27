@@ -1,0 +1,14 @@
+{
+  "code": "IMM 5532",
+  "edition": "02-2021",
+  "person": "sp",
+  "fields": {
+    "page1/familyNameSponsor": "sp.family",
+    "page1/givenNameSponsor": "sp.given",
+    "page1/DOBSponsor": "sp.dob",
+    "page1/familyNamePartner": "pa.family",
+    "page1/givenNamePartner": "pa.given",
+    "page1/DOBPartner": "pa.dob"
+  },
+  "left": "client ID numbers, and everything after the names: the sponsor's and the applicant's employment, education, addresses, previous relationships, children and family, the relationship history (first meeting, cohabitation, visits, communication, marriage or ceremony details), the questions, and the signatures."
+}

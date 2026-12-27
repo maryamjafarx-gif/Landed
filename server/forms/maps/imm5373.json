@@ -1,0 +1,14 @@
+{
+  "code": "IMM 5373",
+  "edition": null,
+  "person": "sp",
+  "fields": {
+    "page1/SubC/sub1/applicantname": "pa.family",
+    "page1/SubC/sub1/givenname": "pa.given",
+    "page1/SubC/sub2/sex/gender": "pa.sex:sex",
+    "page1/SubC/sub2/DOB": "pa.dob",
+    "page1/SubC/sub3/marital": "pa.marital:marital",
+    "page1/SubC/sub3/citizensub/citizencountry": "pa.citizenship:country"
+  },
+  "left": "the Sponsorship Agreement Holder, constituent group and co-sponsor details (names, addresses, phones, emails), the principal applicant's place of birth and any other citizenship, the family members and linked applicants, the settlement plan, the financial table, and the signatures."
+}
