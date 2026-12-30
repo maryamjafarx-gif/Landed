@@ -7,7 +7,8 @@ import {
 // Country names show in the current language (countryLabel); stored values stay the English names.
 import { matchCountries, canonicalCountry, countryLabel } from '/shared/countries.js';
 import { checkPhoto, photoWarning } from '/quality.js';
-import { buildChecklist, CHECKLIST_LANGS } from '/shared/checklist.js';
+import { buildChecklist, CHECKLIST_LANGUAGES } from '/shared/checklist.js';
+import CL_FR from '/shared/checklist/fr.js'; // the preview follows the screen language; the client's language is built on the server
 import { t, setLang, lang, locale, fmtDate as fmtD, fmtNum } from '/shared/i18n.js';
 
 /* ---------- language ---------- */
@@ -416,18 +417,18 @@ const fieldHTML = (sc, k, l, ty, c) => {
 
 /** Step one of every file: who the client is, and the document checklist they get by email (and text). */
 function checklistPanel() {
-  const x = X, c = contact(x), ci = x.people.indexOf(c), cl = x.checklist, items = buildChecklist(x.type, lang() === 'fr' ? 'Français' : 'English');
-  const chosen = flash.clLang || cl?.lang || (CHECKLIST_LANGS.includes(x.lang) ? x.lang : 'English');
+  const x = X, c = contact(x), ci = x.people.indexOf(c), cl = x.checklist, items = buildChecklist(x.type, lang() === 'fr' ? CL_FR : undefined);
+  const chosen = flash.clLang || cl?.lang || (CHECKLIST_LANGUAGES.some(l => l.name === x.lang) ? x.lang : 'English');
   const fromClient = (x.documents || []).filter(d => d.source === 'client');
   const ready = pv(c, 'email') && (pv(c, 'given') || pv(c, 'family'));
   const inp = (k, l, ty = 'text', ac = '') => `<label>${t(l)}<input type="${ty}" data-cp="${k}" data-cpi="${ci}" value="${esc(pv(c, k) || '')}" autocomplete="${ac}" ${ty === 'email' ? 'inputmode="email" autocapitalize="off"' : ty === 'tel' ? 'inputmode="tel"' : ''}></label>`;
-  const status = cl ? `<p class="cl-status"><span class="tag ${cl.expired ? 'warn' : 'ok'}">${cl.expired ? t('Link expired') : t('Sent')}</span> ${t('Checklist sent {date} in {lang}.', { date: fmtD(cl.sentAt), lang: esc(cl.lang) })}${cl.sms === 'sent' ? ' ' + t('Text message sent too.') : cl.sms === 'failed' || cl.sms === 'bad_number' ? ' ' + t('The text message could not be sent — check the phone number.') : ''} ${cl.viewedAt ? t('The client opened it {date}.', { date: fmtD(cl.viewedAt) }) : t('Not opened yet.')}${cl.uploads ? ' ' + t('{n} files received.', { n: cl.uploads }) : ''}</p>` : '';
+  const status = cl ? `<p class="cl-status"><span class="tag ${cl.expired ? 'warn' : 'ok'}">${cl.expired ? t('Link expired') : t('Sent')}</span> ${t('Checklist sent {date} in {lang}.', { date: fmtD(cl.sentAt), lang: esc(cl.lang) })} ${cl.viewedAt ? t('The client opened it {date}.', { date: fmtD(cl.viewedAt) }) : t('Not opened yet.')}${cl.uploads ? ' ' + t('{n} files received.', { n: cl.uploads }) : ''}</p>` : '';
   const answers = cl && Object.keys(cl.answers || {}).length ? `<details class="pd" open><summary>${t('Client’s answers')}</summary>${items.info.filter(i => cl.answers[i.key]).map(i => `<p><b>${esc(i.title)}</b><br><span class="pre">${esc(cl.answers[i.key])}</span></p>`).join('')}</details>` : '';
   return `<div class="panel" id="clPanel"><h2>${t('1. Client details and document checklist')}</h2>
 <p class="mute">${t('Add the client’s name, email and phone. Landed builds the list of documents IRCC asks for in a {app}, in plain words, and emails it in the language you choose. The client sends each document from their phone with a secure link, or replies to the email — it goes to your inbox.', { app: esc(CT[x.type].n) })}</p>
-<div class="grid">${inp('given', 'Given name(s)', 'text', 'off')}${inp('family', 'Family name', 'text', 'off')}${inp('email', 'Email', 'email', 'off')}${inp('phone', 'Phone (for a text message)', 'tel', 'off')}</div>
+<div class="grid">${inp('given', 'Given name(s)', 'text', 'off')}${inp('family', 'Family name', 'text', 'off')}${inp('email', 'Email', 'email', 'off')}${inp('phone', 'Phone', 'tel', 'off')}</div>
 <details class="pd"><summary>${t('What the client will be asked for ({n} documents, {q} questions)', { n: items.docs.length, q: items.info.length })}</summary><ol class="cl-preview">${items.docs.map(i => `<li>${esc(i.title)}<span class="mute">${esc(i.how)}</span></li>`).join('')}</ol>${items.info.length ? `<p><b>${t('Questions (things no document shows)')}</b></p><ol class="cl-preview">${items.info.map(i => `<li>${esc(i.title)}<span class="mute">${esc(i.how)}</span></li>`).join('')}</ol>` : ''}</details>
-<div class="row" style="margin-top:12px;align-items:flex-end;flex-wrap:wrap"><label style="flex:1;min-width:180px">${t('Client’s language')}<select id="clLang">${CHECKLIST_LANGS.map(l => `<option ${l === chosen ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+<div class="row" style="margin-top:12px;align-items:flex-end;flex-wrap:wrap"><label style="flex:1;min-width:180px">${t('Client’s language')}<select id="clLang">${CHECKLIST_LANGUAGES.map(l => `<option value="${esc(l.name)}" ${l.name === chosen ? 'selected' : ''}>${esc(l.name === l.english ? l.name : `${l.name} — ${l.english}`)}</option>`).join('')}</select></label>
 <button class="pri" id="sendCl" ${ready ? '' : 'disabled'}>${cl ? t('Send checklist again') : t('Send checklist')}</button></div>
 ${ready ? '' : `<p class="mute">${t('Add a name and an email to send the checklist.')}</p>`}
 ${status}${flash.clLink ? `<div class="dev">${t('<b>Email isn’t set up on this server</b>, so here is the checklist link to open or share yourself:')}<br><a href="${esc(flash.clLink)}" target="_blank" rel="noopener">${esc(flash.clLink)}</a></div>` : ''}
@@ -888,7 +889,7 @@ main.addEventListener('click', guard(async e => {
     b.disabled = true;
     const c = contact(X), r = await api('POST', `/files/${X.id}/checklist`, { personId: c.id, lang: $('#clLang').value });
     X = r.file; flash.clLang = null; flash.clLink = ME.features.email ? null : r.devLink;
-    toast(r.sms === 'sent' ? t('Checklist sent by email and text message.') : ME.features.email ? t('Checklist emailed.') : t('Checklist link created.'));
+    toast(ME.features.email ? t('Checklist emailed.') : t('Checklist link created.'));
     return render();
   }
   if (b.id === 'extract') {

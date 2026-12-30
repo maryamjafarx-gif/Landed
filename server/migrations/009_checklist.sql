@@ -7,8 +7,6 @@ CREATE TABLE checklist_requests (
   status text NOT NULL DEFAULT 'sent' CHECK (status IN ('sent','revoked')),
   lang text NOT NULL DEFAULT 'English',
   email_enc text NOT NULL,
-  phone_enc text,
-  sms_status text,                        -- 'sent', 'failed', 'off' (no SMS provider), null (not asked)
   answers_enc text,                       -- the client's typed answers {key: text}
   answered_at timestamptz,
   uploads int NOT NULL DEFAULT 0,

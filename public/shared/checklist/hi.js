@@ -20,7 +20,6 @@ export default {
     questions: 'कोई सवाल है? {rep} से संपर्क करें: {contact}',
     linkNote: 'यह सुरक्षित link {date} तक चलेगा। इस email को सँभाल कर रखें — आप अपनी list कभी भी फिर से खोल सकते हैं।',
     footer: '{firm} के लिए Landed द्वारा भेजा गया। यह link किसी के साथ share न करें।',
-    sms: '{rep} ने आपकी Canada immigration application के लिए documents की list भेजी है। यहाँ खोलें: {url} (आपके email पर भी भेजी गई है)।',
     pageTitle: 'आपकी documents की list',
     pageIntro: 'नीचे दिया गया हर document भेजें। अपने phone से photo लें या file चुनें। आप बाद में इस page पर वापस आ सकते हैं — जो आपने पहले भेज दिया है, वह save रहता है।',
     addFile: 'Photo लें या file चुनें',

@@ -1,4 +1,4 @@
-// Document checklists: the consultant sends one to a client (email, and a text message if set up);
+// Document checklists: the consultant emails one to a client;
 // the client opens a secure link to upload each document and answer a few questions.
 // Uploads land in the client's file, marked as sent by the client.
 import { Router } from 'express';
@@ -11,12 +11,11 @@ import { requireAuth } from '../lib/auth.js';
 import { audit, fileLog } from '../lib/audit.js';
 import * as storage from '../lib/storage.js';
 import { sendMail, layout, userLang } from '../lib/email.js';
-import { sendSms, smsConfigured } from '../lib/sms.js';
 import { loadFile } from '../lib/files.js';
 import { fail, parse } from '../lib/http.js';
 import { CT, pv, pname } from '../../public/shared/rules.js';
 import EN from '../../public/shared/checklist/en.js';
-import { buildChecklist, checklistUi, checklistLocale, CHECKLIST_LANGS, INFO_KEYS, RTL } from '../../public/shared/checklist.js';
+import { buildChecklist, checklistUi, checklistLocale, loadChecklistLang, isRtl, langInfo, CHECKLIST_LANGS, INFO_KEYS } from '../../public/shared/checklist.js';
 import { t, withLang, normLang } from '../../public/shared/i18n.js';
 
 const r = Router();
@@ -31,9 +30,9 @@ const docTypeFor = key => (/passport/i.test(key) ? 'Passport bio page' : /birth 
     : /job offer/i.test(key) ? 'Job offer' : /PR card/i.test(key) ? 'PR card' : 'Other');
 
 /** The email: the whole checklist in the client's language, so they can always look back at it. */
-function checklistEmail({ lang, client, names, rep, firm, application, url, items, expires }) {
-  const u = checklistUi(lang);
-  const dir = RTL.has(lang) ? 'rtl' : 'ltr';
+function checklistEmail({ lang, dict, client, names, rep, firm, application, url, items, expires }) {
+  const u = checklistUi(dict);
+  const dir = isRtl(lang) ? 'rtl' : 'ltr';
   const date = new Date(expires).toLocaleDateString(checklistLocale(lang), { year: 'numeric', month: 'long', day: 'numeric' });
   const contact = [rep.email, rep.phone].filter(Boolean).join(' · ');
   const subject = u('subject', { rep: rep.name || firm });
@@ -57,7 +56,7 @@ r.post('/files/:id/checklist', requireAuth(), async (req, res) => {
   if (!/^[0-9a-f-]{36}$/.test(req.params.id)) throw fail(404, 'File not found.');
   const x = await loadFile(req.user.firmId, req.params.id, { withDocs: false });
   if (!x) throw fail(404, 'File not found.');
-  const b = parse(z.object({ personId: z.string().uuid(), lang: z.enum(CHECKLIST_LANGS).default('English'), sms: z.boolean().default(true) }), req.body);
+  const b = parse(z.object({ personId: z.string().uuid(), lang: z.enum(CHECKLIST_LANGS).default('English') }), req.body);
   const p = x.people.find(q2 => q2.id === b.personId);
   if (!p) throw fail(400, 'Choose a person in this file.');
   const to = pv(p, 'email');
@@ -68,28 +67,23 @@ r.post('/files/:id/checklist', requireAuth(), async (req, res) => {
   const token = randomToken();
   const expires = new Date(Date.now() + config.checklistLinkDays * 864e5);
   const url = `${config.appUrl}/c/${token}`;
-  const items = buildChecklist(x.type, b.lang);
+  const dict = await loadChecklistLang(b.lang);
+  const items = buildChecklist(x.type, dict);
   const application = withLang(normLang(b.lang), () => CT[x.type].n);
   const names = x.people.map(pname).join(', ');
-  const mail = checklistEmail({ lang: b.lang, client: pname(p), names, rep: { ...rep, name: rep.name || firm }, firm: rep.firm || firm, application, url, items, expires });
-  const phone = pv(p, 'phone');
+  const mail = checklistEmail({ lang: b.lang, dict, client: pname(p), names, rep: { ...rep, name: rep.name || firm }, firm: rep.firm || firm, application, url, items, expires });
   const id = uuid();
   await tx(async c => {
     await c.query("UPDATE checklist_requests SET status='revoked' WHERE file_id=$1 AND status='sent'", [x.id]);
-    await c.query('INSERT INTO checklist_requests(id,file_id,person_id,token_hash,lang,email_enc,phone_enc,expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
-      [id, x.id, p.id, sha256(token), b.lang, enc(to), phone ? enc(phone) : null, expires]);
+    await c.query('INSERT INTO checklist_requests(id,file_id,person_id,token_hash,lang,email_enc,expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7)',
+      [id, x.id, p.id, sha256(token), b.lang, enc(to), expires]);
     await c.query('UPDATE client_files SET version=version+1, updated_at=now() WHERE id=$1', [x.id]);
     await audit({ firmId: req.user.firmId, fileId: x.id, userId: req.user.id, action: 'checklist.sent', detail: `Document checklist (${items.docs.length} documents, ${items.info.length} questions) sent to ${pname(p)} at ${to} (${b.lang})`, ip: req.ip }, c);
   });
   await sendMail({ firmId: req.user.firmId, to, subject: mail.subject, html: mail.html, text: mail.text, replyTo: rep.email || undefined });
-  let sms = null;
-  if (b.sms && phone) {
-    sms = await sendSms(phone, checklistUi(b.lang)('sms', { rep: rep.name || firm, url }));
-    await q('UPDATE checklist_requests SET sms_status=$2 WHERE id=$1', [id, sms]);
-  }
   const file = await loadFile(req.user.firmId, x.id);
   file.log = await fileLog(req.user.firmId, x.id);
-  res.json({ file, sms, smsConfigured: smsConfigured(), ...(showLinks() ? { devLink: url } : {}) });
+  res.json({ file, ...(showLinks() ? { devLink: url } : {}) });
 });
 
 /* ---------- client: the secure page ---------- */
@@ -112,13 +106,14 @@ r.get('/checklist/:token', async (req, res) => {
     await audit({ firmId: c.firm_id, fileId: c.file_id, actor: 'client', action: 'checklist.viewed', detail: `${pname(p)} opened the document checklist`, ip: req.ip });
   }
   const counts = Object.fromEntries((await many("SELECT checklist_item, count(*)::int AS n FROM documents WHERE file_id=$1 AND source='client' AND checklist_item IS NOT NULL GROUP BY checklist_item", [c.file_id])).map(d => [d.checklist_item, d.n]));
-  const items = buildChecklist(x.type, c.lang);
-  const u = checklistUi(c.lang);
+  const dict = await loadChecklistLang(c.lang);
+  const items = buildChecklist(x.type, dict);
+  const u = checklistUi(dict);
   const firm = dec((await one('SELECT name_enc FROM firms WHERE id=$1', [c.firm_id])).name_enc);
   const ui = Object.fromEntries(Object.keys(EN.ui).map(k => [k, u(k)]));
   res.set('Cache-Control', 'no-store');
   res.json({
-    lang: c.lang, dir: RTL.has(c.lang) ? 'rtl' : 'ltr', ui, client: pname(p), names: x.people.map(pname).join(', '),
+    lang: c.lang, dir: isRtl(c.lang) ? 'rtl' : 'ltr', code: langInfo(c.lang).code, ui, client: pname(p), names: x.people.map(pname).join(', '),
     rep: { name: x.rep.name || firm, firm: x.rep.firm || firm, email: x.rep.email, phone: x.rep.phone },
     application: withLang(normLang(c.lang), () => CT[x.type].n), expiresAt: c.expires_at,
     docs: items.docs.map(i => ({ ...i, sent: counts[i.key] || 0 })), info: items.info, answers: decJSON(c.answers_enc, {}), maxMb: config.maxUploadMb,

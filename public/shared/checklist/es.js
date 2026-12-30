@@ -20,7 +20,6 @@ export default {
     questions: '¿Preguntas? Contacte a {rep}: {contact}',
     linkNote: 'Este enlace seguro funciona hasta el {date}. Guarde este correo — puede abrir su lista otra vez en cualquier momento.',
     footer: 'Enviado por Landed para {firm}. No comparta este enlace con nadie.',
-    sms: '{rep} le envió una lista de documentos para su solicitud de inmigración a Canadá. Ábrala aquí: {url} (también se envió a su correo).',
     pageTitle: 'Su lista de documentos',
     pageIntro: 'Envíe cada documento de abajo. Tome una foto con su teléfono o elija un archivo. Puede volver a esta página más tarde — lo que ya envió queda guardado.',
     addFile: 'Tomar una foto o elegir un archivo',

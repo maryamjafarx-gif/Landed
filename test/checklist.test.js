@@ -2,9 +2,9 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { freshApp, signup, pool, request, PNG } from './helpers.js';
 import { sentLog } from '../server/lib/email.js';
-import { config } from '../server/config.js';
-import { sendSms, e164 } from '../server/lib/sms.js';
-import { buildChecklist, CHECKLIST_LANGS } from '../public/shared/checklist.js';
+import fs from 'node:fs';
+import { buildChecklist, CHECKLIST_LANGUAGES, loadChecklistLang } from '../public/shared/checklist.js';
+import en from '../public/shared/checklist/en.js';
 import { C } from '../public/shared/rules.js';
 
 let app;
@@ -13,15 +13,30 @@ after(async () => { await pool.end(); });
 
 const bodyOf = x => ({ version: x.version, where: x.where, people: x.people.map(p => ({ id: p.id, role: p.role, rel: p.rel, c: p.c, travel: p.travel })), data: { app: x.app, fee: x.fee, sched: x.sched, disb: x.disb, docs: x.docs, lang: x.lang, disc: x.disc, stage: x.stage, transfer: x.transfer } });
 
-test('every application has a plain-language item for every document, in every language', () => {
-  for (const ct of C) {
-    for (const lang of CHECKLIST_LANGS) {
-      const cl = buildChecklist(ct.id, lang);
+test('every language has a complete translation file', async () => {
+  assert.ok(CHECKLIST_LANGUAGES.length >= 60);
+  for (const l of ['Русский', 'Oʻzbekcha', 'Türkçe', 'Azərbaycan dili']) assert.ok(CHECKLIST_LANGUAGES.some(x => x.name === l), l);
+  for (const l of CHECKLIST_LANGUAGES) {
+    assert.ok(fs.existsSync(new URL(`../public/shared/checklist/${l.code}.js`, import.meta.url)), `missing file for ${l.english}`);
+    const d = (await import(`../public/shared/checklist/${l.code}.js`)).default;
+    for (const part of ['ui', 'docs', 'info']) for (const k of Object.keys(en[part])) {
+      assert.ok(d[part]?.[k], `${l.english}: ${part}.${k}`);
+      for (const ph of [].concat(en[part][k]).join(' ').match(/\{\w+\}/g) || []) assert.ok([].concat(d[part][k]).join(' ').includes(ph), `${l.english}: ${part}.${k} lost ${ph}`);
+    }
+  }
+});
+
+test('every application has a plain-language item for every document, in every language', async () => {
+  for (const l of CHECKLIST_LANGUAGES) {
+    const dict = await loadChecklistLang(l.name);
+    for (const ct of C) {
+      const lang = l.name;
+      const cl = buildChecklist(ct.id, dict);
       assert.equal(cl.docs.length, ct.docs.length, `${ct.id} ${lang}`);
       for (const d of [...cl.docs, ...cl.info]) assert.ok(d.title && d.how, `${ct.id} ${lang} ${d.key}`);
     }
   }
-  assert.match(buildChecklist('trv', 'English').docs[0].how, /EVERY page/);
+  assert.match(buildChecklist('trv').docs[0].how, /EVERY page/);
 });
 
 test('send a checklist; the client uploads documents and answers; the consultant sees them', async () => {
@@ -37,7 +52,6 @@ test('send a checklist; the client uploads documents and answers; the consultant
   sentLog.length = 0;
   let r = await u.post(`/api/files/${x.id}/checklist`, { personId: p.id, lang: 'Español' });
   assert.equal(r.status, 200, JSON.stringify(r.body));
-  assert.equal(r.body.sms, 'off'); // no SMS provider set up in tests
   const mail = sentLog[0];
   assert.equal(mail.to, 'ana@example.com');
   assert.match(mail.subject, /lista/i);
@@ -94,7 +108,7 @@ test('send a checklist; the client uploads documents and answers; the consultant
   assert.equal((await other.post(`/api/files/${x.id}/checklist`, { personId: p.id, lang: 'English' })).status, 404);
 });
 
-test('Arabic and Persian checklists read right to left', async () => {
+test('checklists in Arabic read right to left; Russian and Uzbek work', async () => {
   const u = await signup(app);
   let x = (await u.post('/api/files', { type: 'sp', where: 'out' })).body;
   x.people[0].c = { given: { v: 'Sara', src: 'typed', ok: true }, email: { v: 'sara@example.com', src: 'typed', ok: true } };
@@ -105,21 +119,14 @@ test('Arabic and Persian checklists read right to left', async () => {
   assert.match(sentLog[0].html, /dir="rtl"/);
   const v = (await request(app).get(`/api/checklist/${r.body.devLink.split('/c/')[1]}`)).body;
   assert.equal(v.dir, 'rtl');
-});
-
-test('text messages go through Twilio when it is set up', async () => {
-  assert.equal(e164('+90 555 111 22 33'), '+905551112233');
-  assert.equal(e164('(416) 555-0100'), '+14165550100');
-  assert.equal(e164('12'), null);
-  const saved = { ...config.sms };
-  Object.assign(config.sms, { sid: 'AC123', token: 'secret', from: '+15550000000' });
-  try {
-    let seen;
-    const ok = await sendSms('416 555 0100', 'Hello', async (url, opts) => { seen = { url, opts }; return { ok: true, status: 201 }; });
-    assert.equal(ok, 'sent');
-    assert.match(seen.url, /Accounts\/AC123\/Messages\.json$/);
-    assert.equal(new URLSearchParams(seen.opts.body).get('To'), '+14165550100');
-    assert.equal(await sendSms('416 555 0100', 'Hello', async () => ({ ok: false, status: 400 })), 'failed');
-    assert.equal(await sendSms('12', 'Hello', async () => ({ ok: true })), 'bad_number');
-  } finally { Object.assign(config.sms, saved); }
+  assert.equal(v.code, 'ar');
+  // Russian and Uzbek, left to right
+  for (const [lang, code, word] of [['Русский', 'ru', /паспорт/i], ['Oʻzbekcha', 'uz', /pasport/i]]) {
+    sentLog.length = 0;
+    const s = await u.post(`/api/files/${x.id}/checklist`, { personId: x.people[0].id, lang });
+    assert.equal(s.status, 200);
+    assert.match(sentLog[0].html, /dir="ltr"/);
+    assert.match(sentLog[0].text, word);
+    assert.equal((await request(app).get(`/api/checklist/${s.body.devLink.split('/c/')[1]}`)).body.code, code);
+  }
 });

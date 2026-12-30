@@ -200,11 +200,9 @@ Everyone must tick "I agree" when they create an account or accept a team invita
 ## Client document checklist
 
 At the top of every file's **Intake** step: type the client's name, email and phone, choose the client's
-language (9 languages) and press **Send checklist**. The client gets an email listing every document IRCC asks
+language (68 languages) and press **Send checklist**. The client gets an email listing every document IRCC asks
 for in that application, in plain words, with a secure link. On that page they send each document from their
 phone and answer a few questions; everything lands in the file, marked "From client", and you get one
 email an hour at most while they're sending. Replies to the email go to your own address (your profile email).
 
-Text messages are optional: create a Twilio account, then set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`
-and `TWILIO_FROM` (a Twilio phone number) in `.env`. Without them, checklists go by email only.
 Links work for `CHECKLIST_LINK_DAYS` days (60 by default); sending again replaces the old link.

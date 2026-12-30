@@ -20,7 +20,6 @@ export default {
     questions: 'Sorunuz mu var? {rep} ile iletişime geçin: {contact}',
     linkNote: 'Bu güvenli bağlantı {date} tarihine kadar çalışır. Bu e-postayı saklayın — listenizi istediğiniz zaman tekrar açabilirsiniz.',
     footer: '{firm} için Landed tarafından gönderildi. Bu bağlantıyı kimseyle paylaşmayın.',
-    sms: '{rep} size Kanada göçmenlik başvurunuz için bir belge listesi gönderdi. Buradan açın: {url} (e-postanıza da gönderildi).',
     pageTitle: 'Belge listeniz',
     pageIntro: 'Aşağıdaki her belgeyi gönderin. Telefonunuzla fotoğraf çekin veya bir dosya seçin. Bu sayfaya daha sonra tekrar gelebilirsiniz — gönderdikleriniz kaydedilir.',
     addFile: 'Fotoğraf çek veya dosya seç',

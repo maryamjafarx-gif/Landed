@@ -27,7 +27,6 @@ export default {
     questions: 'Questions? Contact {rep}: {contact}',
     linkNote: 'This secure link works until {date}. Keep this email — you can open your checklist again at any time.',
     footer: 'Sent by Landed for {firm}. Do not share this link with anyone.',
-    sms: '{rep} sent you a document checklist for your Canadian immigration application. Open it here: {url} (also sent to your email).',
     pageTitle: 'Your document checklist',
     pageIntro: 'Send each document below. Take a photo with your phone or choose a file. You can come back to this page later — what you already sent is saved.',
     addFile: 'Take a photo or choose a file',

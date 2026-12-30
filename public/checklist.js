@@ -5,7 +5,6 @@ import { checkPhoto } from '/quality.js';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const token = location.pathname.split('/').pop();
-const CODES = { English: 'en', 'Français': 'fr', 'Türkçe': 'tr', 'فارسی': 'fa', 'हिन्दी': 'hi', 'Español': 'es', '中文': 'zh', 'العربية': 'ar', 'Português': 'pt' };
 // Before the server answers, the two link problems still need words: English and the browser’s language if it’s French.
 const EARLY = {
   en: { invalid: 'This link is not valid. Check that you opened the full link from the email.', expired: 'This link has expired or was replaced. Check your email for a newer link, or contact your consultant.', net: 'This page could not load. Check your internet and try again.' },
@@ -22,7 +21,7 @@ async function load() {
   const data = await r.json().catch(() => ({}));
   if (!r.ok) return fail(early[data.error] || data.error || early.net);
   V = data; U = data.ui;
-  document.documentElement.lang = CODES[V.lang] || 'en';
+  document.documentElement.lang = V.code || 'en';
   document.documentElement.dir = V.dir;
   document.title = `${U.pageTitle} — Landed`;
   $('#lock').textContent = `🔒 ${U.secure}`;
