@@ -161,3 +161,22 @@ button.bad{background:#b0102a;color:#fff;border-color:#b0102a}
 .doc td,.wrap td{overflow-wrap:normal;word-break:normal}
 .brk{word-break:break-all}/* long emails and codes may wrap anywhere; names never do */
 .plan.best{border:2px solid var(--ok);order:-1}.plan .tag{margin-bottom:6px}.plan .price{font-size:22px;font-weight:700;margin:4px 0}.plan .price .mute{font-size:14px;font-weight:500}
+
+/* Client checklist page (/c/…) */
+.cl{list-style:none;padding:0;margin:0;counter-reset:cl}
+.cl-item{border:1px solid var(--line,#e3e3e3);border-radius:12px;padding:14px;margin:0 0 12px;counter-increment:cl}
+.cl-item.got{border-color:#2e7d4f;background:color-mix(in srgb,#2e7d4f 6%,transparent)}
+.cl-item.busy{opacity:.7}
+.cl-head{display:flex;gap:10px;justify-content:space-between;align-items:baseline;flex-wrap:wrap}
+.cl-head b::before{content:counter(cl) ". "}
+.cl-head b{font-size:17px}
+.cl-sent{color:#2e7d4f;font-weight:600;white-space:nowrap}
+.cl-how{margin:6px 0 12px;font-size:16px;line-height:1.5}
+.cl-btn{display:flex;align-items:center;justify-content:center;min-height:48px;border-radius:10px;cursor:pointer;text-align:center;padding:10px 14px;font-weight:600}
+label.pri.cl-btn{background:#0b1f4b;color:#fff}
+.cl-msg{margin:8px 0 0;font-size:15px}.cl-msg:empty{display:none}
+.cl-msg.bad,#aMsg.bad{color:var(--bad-ink,#a3261b)}.cl-msg.warn{color:#8a5a00}#aMsg.ok{color:#2e7d4f}
+.cl-q{display:flex;flex-direction:column;gap:4px;margin:0 0 16px}
+.cl-q textarea{font-size:16px;min-height:96px}
+.cl-preview li{margin:0 0 8px}.cl-preview .mute{display:block;font-size:14px}
+.pre{white-space:pre-wrap}.cl-status{margin:10px 0 0}

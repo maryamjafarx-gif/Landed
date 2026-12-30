@@ -63,9 +63,15 @@ export async function loadFile(firmId, id, { withDocs = true } = {}) {
     const p = people.find(q => q.id === pid);
     if (v && p && snapshotMatches(x, p, rep, x.lang, v.hash)) x.rs[k] = v.at;
   }
+  // The latest document checklist sent to the client, with what came back.
+  const cl = await one("SELECT * FROM checklist_requests WHERE file_id=$1 AND status='sent' ORDER BY sent_at DESC LIMIT 1", [id]);
+  x.checklist = cl ? {
+    personId: cl.person_id, lang: cl.lang, sentAt: cl.sent_at, expiresAt: cl.expires_at, expired: new Date(cl.expires_at) < new Date(), viewedAt: cl.viewed_at,
+    uploads: cl.uploads, lastUploadAt: cl.last_upload_at, answers: decJSON(cl.answers_enc, {}), answeredAt: cl.answered_at, sms: cl.sms_status,
+  } : null;
   if (withDocs) {
-    x.documents = (await many('SELECT id, person_id, doc_type, name_enc, mime, size, ai_status, created_at FROM documents WHERE file_id=$1 ORDER BY created_at', [id]))
-      .map(d => ({ id: d.id, personId: d.person_id, type: d.doc_type, name: dec(d.name_enc), mime: d.mime, size: d.size, status: d.ai_status, createdAt: d.created_at }));
+    x.documents = (await many('SELECT id, person_id, doc_type, name_enc, mime, size, ai_status, created_at, source, checklist_item FROM documents WHERE file_id=$1 ORDER BY created_at', [id]))
+      .map(d => ({ id: d.id, personId: d.person_id, type: d.doc_type, name: dec(d.name_enc), mime: d.mime, size: d.size, status: d.ai_status, createdAt: d.created_at, source: d.source, item: d.checklist_item }));
   }
   return x;
 }

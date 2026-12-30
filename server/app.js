@@ -10,6 +10,7 @@ import fileRoutes from './routes/files.js';
 import signRoutes from './routes/sign.js';
 import formRoutes from './routes/forms.js';
 import billingRoutes, { webhook } from './routes/billing.js';
+import checklistRoutes from './routes/checklist.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { t, normLang, setLangSource } from '../public/shared/i18n.js';
 
@@ -49,6 +50,7 @@ export function createApp() {
   const limiter = (windowMin, max) => rateLimit({ windowMs: windowMin * 60_000, limit: max, standardHeaders: 'draft-7', legacyHeaders: false, message: () => ({ error: t('Too many requests. Wait a few minutes and try again.') }), skip: () => config.env === 'test' });
   app.use('/api/auth', limiter(15, 30));
   app.use('/api/sign', limiter(15, 80));
+  app.use('/api/checklist', limiter(15, 400)); // a client may send many pages
   app.use('/api', limiter(15, 3000));
 
   app.post('/api/billing/webhook', express.raw({ type: '*/*', limit: '1mb' }), (req, res, next) => webhook(req, res).catch(next));
@@ -64,10 +66,11 @@ export function createApp() {
   });
 
   app.get('/healthz', async (req, res) => { await q('SELECT 1'); res.json({ ok: true }); });
-  app.use('/api', authRoutes, fileRoutes, formRoutes, signRoutes, billingRoutes);
+  app.use('/api', authRoutes, checklistRoutes, fileRoutes, formRoutes, signRoutes, billingRoutes);
   app.use('/api', (req, res) => res.status(404).json({ error: t('Not found.') }));
 
   app.get('/sign/:token', (req, res) => res.sendFile(path.join(pub, 'sign.html')));
+  app.get('/c/:token', (req, res) => res.sendFile(path.join(pub, 'checklist.html')));
   // The service worker and manifest must never be cached long, or updates get stuck.
   app.get(['/sw.js', '/manifest.webmanifest'], (req, res, next) => { res.set('Cache-Control', 'no-cache'); next(); });
   app.use(express.static(pub, { index: 'index.html', maxAge: config.isProd ? '1h' : 0 }));

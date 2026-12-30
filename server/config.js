@@ -25,6 +25,9 @@ export const config = {
   trustProxy: bool(env.TRUST_PROXY, false),
   allowSignup: bool(env.ALLOW_SIGNUP, true),
   sessionHours: +(env.SESSION_HOURS || 12),
+  checklistLinkDays: +(env.CHECKLIST_LINK_DAYS || 60),
+  // Text messages (optional): Twilio. Without these, checklists go by email only.
+  sms: { sid: env.TWILIO_ACCOUNT_SID || '', token: env.TWILIO_AUTH_TOKEN || '', from: env.TWILIO_FROM || '' },
   idleMinutes: +(env.IDLE_MINUTES ?? 60), // signed out after this long without activity (0 = never)
   purgeDays: +(env.PURGE_DAYS || 90),     // a closed firm's data is deleted this many days after closing
   signLinkDays: +(env.SIGN_LINK_DAYS || 14),

@@ -7,6 +7,7 @@ import {
 // Country names show in the current language (countryLabel); stored values stay the English names.
 import { matchCountries, canonicalCountry, countryLabel } from '/shared/countries.js';
 import { checkPhoto, photoWarning } from '/quality.js';
+import { buildChecklist, CHECKLIST_LANGS } from '/shared/checklist.js';
 import { t, setLang, lang, locale, fmtDate as fmtD, fmtNum } from '/shared/i18n.js';
 
 /* ---------- language ---------- */
@@ -413,16 +414,36 @@ const fieldHTML = (sc, k, l, ty, c) => {
   return `<div class="field ${miss ? 'miss' : prob ? 'bad' : c && !c.ok ? 'ai' : ''}"><div class="fhead"><label for="${id}">${esc(l)}</label>${miss ? `<span class="tag bad">${t('couldn’t read')}</span>` : c && c.src !== 'typed' ? `<span class="tag ${c.ok ? 'ok' : 'ai'}">${c.ok ? t('verified') : t('AI')}</span>` : ''}</div>${control}${miss ? `<span class="hint">${t('Couldn’t read this from {src}. Type it in from the original.', { src: esc(c.src) })}</span>` : prob ? `<span class="hint err" id="${id}-err">${esc(prob)}</span>` : c && !c.ok ? `<button class="linkbtn" data-vf="${sc}:${k}" style="margin-top:4px">${t('Matches the document — verify')}</button>` : ''}</div>`;
 };
 
+/** Step one of every file: who the client is, and the document checklist they get by email (and text). */
+function checklistPanel() {
+  const x = X, c = contact(x), ci = x.people.indexOf(c), cl = x.checklist, items = buildChecklist(x.type, lang() === 'fr' ? 'Français' : 'English');
+  const chosen = flash.clLang || cl?.lang || (CHECKLIST_LANGS.includes(x.lang) ? x.lang : 'English');
+  const fromClient = (x.documents || []).filter(d => d.source === 'client');
+  const ready = pv(c, 'email') && (pv(c, 'given') || pv(c, 'family'));
+  const inp = (k, l, ty = 'text', ac = '') => `<label>${t(l)}<input type="${ty}" data-cp="${k}" data-cpi="${ci}" value="${esc(pv(c, k) || '')}" autocomplete="${ac}" ${ty === 'email' ? 'inputmode="email" autocapitalize="off"' : ty === 'tel' ? 'inputmode="tel"' : ''}></label>`;
+  const status = cl ? `<p class="cl-status"><span class="tag ${cl.expired ? 'warn' : 'ok'}">${cl.expired ? t('Link expired') : t('Sent')}</span> ${t('Checklist sent {date} in {lang}.', { date: fmtD(cl.sentAt), lang: esc(cl.lang) })}${cl.sms === 'sent' ? ' ' + t('Text message sent too.') : cl.sms === 'failed' || cl.sms === 'bad_number' ? ' ' + t('The text message could not be sent — check the phone number.') : ''} ${cl.viewedAt ? t('The client opened it {date}.', { date: fmtD(cl.viewedAt) }) : t('Not opened yet.')}${cl.uploads ? ' ' + t('{n} files received.', { n: cl.uploads }) : ''}</p>` : '';
+  const answers = cl && Object.keys(cl.answers || {}).length ? `<details class="pd" open><summary>${t('Client’s answers')}</summary>${items.info.filter(i => cl.answers[i.key]).map(i => `<p><b>${esc(i.title)}</b><br><span class="pre">${esc(cl.answers[i.key])}</span></p>`).join('')}</details>` : '';
+  return `<div class="panel" id="clPanel"><h2>${t('1. Client details and document checklist')}</h2>
+<p class="mute">${t('Add the client’s name, email and phone. Landed builds the list of documents IRCC asks for in a {app}, in plain words, and emails it in the language you choose. The client sends each document from their phone with a secure link, or replies to the email — it goes to your inbox.', { app: esc(CT[x.type].n) })}</p>
+<div class="grid">${inp('given', 'Given name(s)', 'text', 'off')}${inp('family', 'Family name', 'text', 'off')}${inp('email', 'Email', 'email', 'off')}${inp('phone', 'Phone (for a text message)', 'tel', 'off')}</div>
+<details class="pd"><summary>${t('What the client will be asked for ({n} documents, {q} questions)', { n: items.docs.length, q: items.info.length })}</summary><ol class="cl-preview">${items.docs.map(i => `<li>${esc(i.title)}<span class="mute">${esc(i.how)}</span></li>`).join('')}</ol>${items.info.length ? `<p><b>${t('Questions (things no document shows)')}</b></p><ol class="cl-preview">${items.info.map(i => `<li>${esc(i.title)}<span class="mute">${esc(i.how)}</span></li>`).join('')}</ol>` : ''}</details>
+<div class="row" style="margin-top:12px;align-items:flex-end;flex-wrap:wrap"><label style="flex:1;min-width:180px">${t('Client’s language')}<select id="clLang">${CHECKLIST_LANGS.map(l => `<option ${l === chosen ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+<button class="pri" id="sendCl" ${ready ? '' : 'disabled'}>${cl ? t('Send checklist again') : t('Send checklist')}</button></div>
+${ready ? '' : `<p class="mute">${t('Add a name and an email to send the checklist.')}</p>`}
+${status}${flash.clLink ? `<div class="dev">${t('<b>Email isn’t set up on this server</b>, so here is the checklist link to open or share yourself:')}<br><a href="${esc(flash.clLink)}" target="_blank" rel="noopener">${esc(flash.clLink)}</a></div>` : ''}
+${fromClient.length ? `<p>${t('{n} documents from the client are in the file — find them under each person below, marked “From client”.', { n: fromClient.length })}</p>` : ''}${answers}</div>`;
+}
+
 function vIntake() {
   const x = X, ct = CT[x.type], p = x.people[pi] || x.people[0], groups = [...new Set(PF.map(q => q[2]))];
   const mine = (x.documents || []).filter(d => d.personId === p.id);
   const unread = mine.filter(d => d.status !== 'read');
   const opts = (list, cur, lab = optionLabel) => list.map(o => `<option value="${esc(o)}" ${cur === o ? 'selected' : ''}>${esc(lab(o))}</option>`).join('');
-  return `<div class="ptabs">${x.people.map((q, i) => `<button class="${q === p ? 'on' : ''}" data-pi="${i}">${esc(pname(q))}<br><span style="font-size:12px;font-weight:500">${q.role === 'dep' ? esc(q.rel ? relLabel(q.rel) : t('Family member')) : ROLE[q.role]}</span></button>`).join('')}${ct.deps ? `<button id="addP">${t('+ Add family member')}</button>` : ''}</div>
+  return `${checklistPanel()}<div class="ptabs">${x.people.map((q, i) => `<button class="${q === p ? 'on' : ''}" data-pi="${i}">${esc(pname(q))}<br><span style="font-size:12px;font-weight:500">${q.role === 'dep' ? esc(q.rel ? relLabel(q.rel) : t('Family member')) : ROLE[q.role]}</span></button>`).join('')}${ct.deps ? `<button id="addP">${t('+ Add family member')}</button>` : ''}</div>
 ${p.role === 'dep' ? `<div class="panel row sp"><label style="flex:1">${t('Relationship to principal applicant')}<select id="rel">${opts(REL, p.rel, relLabel)}</select></label><button id="rmP">${t('Remove this person')}</button></div>` : ''}
 <div class="panel"><h2>${t('Documents for {name}', { name: esc(pname(p)) })}</h2><p class="mute">${t('Upload photos or scans of passports, stamps, certificates and test results (JPEG, PNG, WebP or PDF). Files are encrypted on the server.')} ${ME.features.ai ? t('Landed reads each one as soon as it’s uploaded and fills in the fields below for you to check.') : t('AI reading is turned off on this server — type the values below.')}</p>
 <div class="drop"><label class="row" style="justify-content:center;gap:12px;color:inherit">${t('Type of document')} <select id="upType" style="width:auto">${opts(DOC_TYPES, undefined, docTypeLabel)}</select></label><input type="file" id="up" accept="image/jpeg,image/png,image/webp,application/pdf" multiple aria-label="${t('Upload documents')}" style="margin-top:10px"></div>
-<div class="thumbs">${mine.map(d => `<div class="thumb">${d.mime.startsWith('image/') ? `<a href="/api/files/${x.id}/docs/${d.id}" target="_blank" rel="noopener"><img data-doc="/api/files/${x.id}/docs/${d.id}" alt="${esc(docTypeLabel(d.type))}"></a>` : `<a href="/api/files/${x.id}/docs/${d.id}" target="_blank" rel="noopener" style="text-decoration:none"><div class="pdf">PDF</div></a>`}<select data-dt="${d.id}" aria-label="${t('Document type')}">${opts(DOC_TYPES, d.type, docTypeLabel)}</select><div style="margin-top:4px;overflow-wrap:anywhere">${esc(d.name)}</div><div class="row sp" style="margin-top:4px"><span class="tag ${d.status === 'read' ? 'ok' : d.status === 'retake' ? 'bad' : d.status === 'failed' ? 'warn' : ''}">${{ read: t('Read ✓'), failed: t('Couldn’t read'), reading: t('Reading…'), not_read: t('Not read yet'), retake: t('Retake photo') }[d.status] || esc(d.status)}</span><button class="linkbtn" data-ddel="${d.id}">${t('Delete')}</button></div></div>`).join('')}</div>
+<div class="thumbs">${mine.map(d => `<div class="thumb">${d.source === 'client' ? `<span class="tag ok" title="${esc(d.item ? docLabel(d.item) : '')}">${t('From client')}</span>` : ''}${d.mime.startsWith('image/') ? `<a href="/api/files/${x.id}/docs/${d.id}" target="_blank" rel="noopener"><img data-doc="/api/files/${x.id}/docs/${d.id}" alt="${esc(docTypeLabel(d.type))}"></a>` : `<a href="/api/files/${x.id}/docs/${d.id}" target="_blank" rel="noopener" style="text-decoration:none"><div class="pdf">PDF</div></a>`}<select data-dt="${d.id}" aria-label="${t('Document type')}">${opts(DOC_TYPES, d.type, docTypeLabel)}</select><div style="margin-top:4px;overflow-wrap:anywhere">${esc(d.name)}</div><div class="row sp" style="margin-top:4px"><span class="tag ${d.status === 'read' ? 'ok' : d.status === 'retake' ? 'bad' : d.status === 'failed' ? 'warn' : ''}">${{ read: t('Read ✓'), failed: t('Couldn’t read'), reading: t('Reading…'), not_read: t('Not read yet'), retake: t('Retake photo') }[d.status] || esc(d.status)}</span><button class="linkbtn" data-ddel="${d.id}">${t('Delete')}</button></div></div>`).join('')}</div>
 ${mine.length && ME.features.ai ? `<div class="row" style="margin-top:12px"><button class="pri" id="extract" ${unread.length ? '' : 'disabled'}>${unread.length ? (unread.length > 1 ? t('Read {n} documents with AI', { n: unread.length }) : t('Read 1 document with AI')) : t('All documents read')}</button><span class="mute" id="exNote">${esc(flash.ex || '')}</span></div>` : ''}
 ${flash.qc ? `<div class="notice bad qcheck" role="alert"><b>${t('This photo may be hard to read.')}</b><ul class="issues">${flash.qc.bad.map(u => `<li>${esc(u)}</li>`).join('')}</ul><p class="mute" style="margin:6px 0 0">${t('For best results: lay the document flat, use good light, avoid glare, and fit all four corners in the picture.')}</p><div class="row"><button class="pri" id="qcRetake">${t('Choose another photo')}</button><button id="qcAnyway">${t('Upload anyway')}</button></div></div>` : ''}${flash.retake?.length ? `<div class="notice bad" role="alert" style="margin-top:12px"><b>${t('Please upload a clearer photo')}</b><ul class="issues">${flash.retake.map(u => `<li>${esc(u)}</li>`).join('')}</ul></div>` : ''}${flash.unclear?.length ? `<div class="notice" style="margin-top:12px"><b>${t('Check carefully:')}</b><ul class="issues">${flash.unclear.map(u => `<li>${esc(u)}</li>`).join('')}</ul></div>` : ''}</div>
 <div class="panel"><h2>${t('{name} · personal details', { name: esc(pname(p)) })}</h2><p class="mute">${t('Everything you type saves automatically. Pink outline = read by AI, not yet verified. Typed values count as verified.')}</p>
@@ -769,7 +790,8 @@ main.addEventListener('input', e => {
     const clean = cleanInput(key, el.value);
     if (clean !== el.value) { const pos = Math.max(0, (el.selectionStart ?? clean.length) - (el.value.length - clean.length)); el.value = clean; try { el.setSelectionRange(pos, pos); } catch { /* */ } }
   }
-  if (d.p !== undefined) { const p = X.people[pi]; p.c[d.p] = { v: el.value, src: 'typed', ok: true }; changed(); }
+  if (d.cp !== undefined) { const p = X.people[+d.cpi]; const v = el.value.trim(); if (v) p.c[d.cp] = { v, src: 'typed', ok: true }; else delete p.c[d.cp]; changed(); const sb = $('#sendCl'); if (sb) sb.disabled = !(pv(p, 'email') && (pv(p, 'given') || pv(p, 'family'))); }
+  else if (d.p !== undefined) { const p = X.people[pi]; p.c[d.p] = { v: el.value, src: 'typed', ok: true }; changed(); }
   else if (d.a !== undefined) { X.app[d.a] = { v: el.value, src: 'typed', ok: true }; changed(); }
   else if (d.t !== undefined && el.tagName === 'INPUT') { const r = X.people[pi].travel[d.t]; r[d.k] = el.value; r.ok = true; changed(); }
   else if (['fee', 'sched', 'disb'].includes(el.id)) { X[el.id] = el.value; changed(); }
@@ -787,6 +809,8 @@ main.addEventListener('change', guard(async e => {
   const el = e.target, d = el.dataset;
   if (d.rep) { const rep = { ...ME.rep, [d.rep]: el.value.trim() }; ME = await api('PUT', '/me/profile', rep); setSaving(t('Saved')); return; } // saved quietly; no re-render so a drawn signature isn't lost
   if (!X) return;
+  if (d.cp !== undefined) { if (d.cp === 'email' && el.value.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(el.value.trim())) toast(t('Check the email address.'), true); return renderAfter(el); }
+  if (el.id === 'clLang') { flash.clLang = el.value; return; }
   if (d.combo === 'city') combo.close();
   if (d.combo === 'country') {
     const raw = el.value.trim(), m = raw ? canonicalCountry(raw) || (matchCountries(raw, 2).length === 1 ? matchCountries(raw, 2)[0] : '') : '';
@@ -859,6 +883,14 @@ main.addEventListener('click', guard(async e => {
   if (b.id === 'toIrcc') { X.stage = ''; X.transfer = ''; changed(); return render(); }
   if (b.id === 'doXfer') { const v = $('#xfer').value.trim(); if (!v) return $('#xfer').focus(); X.transfer = v; changed(); return render(); }
   if (d.vf) { const [sc, k] = d.vf.split(':'); const c = sc === 'a' ? X.app[k] : X.people[pi].c[k]; if (c) c.ok = true; changed(); return render(); }
+  if (b.id === 'sendCl') {
+    await saveNow();
+    b.disabled = true;
+    const c = contact(X), r = await api('POST', `/files/${X.id}/checklist`, { personId: c.id, lang: $('#clLang').value });
+    X = r.file; flash.clLang = null; flash.clLink = ME.features.email ? null : r.devLink;
+    toast(r.sms === 'sent' ? t('Checklist sent by email and text message.') : ME.features.email ? t('Checklist emailed.') : t('Checklist link created.'));
+    return render();
+  }
   if (b.id === 'extract') {
     await saveNow();
     b.disabled = true;

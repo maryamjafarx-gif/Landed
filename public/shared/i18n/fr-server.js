@@ -210,6 +210,14 @@ export default {
   "What to do: open each page and look for new form versions, new forms, or rule changes. If anything affects an application type in Landed, the form list in public/shared/rules.js needs updating (ask your developer), then deploy the update with scripts/update.sh.": "Que faire\u00A0: ouvrez chaque page et cherchez de nouvelles versions de formulaires, de nouveaux formulaires ou des changements de règles. Si un changement touche un type de demande dans Landed, la liste des formulaires dans public/shared/rules.js doit être mise à jour (demandez-le à votre développeur), puis la mise à jour doit être déployée avec scripts/update.sh.",
   "Landed page watcher can’t read some pages": "Le surveillant de pages de Landed ne peut pas lire certaines pages",
   "These pages could not be checked. The address may have moved; update WATCH_URLS in the server settings.": "Ces pages n’ont pas pu être vérifiées. L’adresse a peut-être changé\u00A0; mettez à jour WATCH_URLS dans les paramètres du serveur.",
+  // Client document checklist
+  "Add the client’s name first.": "Ajoutez d’abord le nom du client.",
+  "Unknown checklist item.": "Élément de liste inconnu.",
+  "Too many files were sent with this link. Contact your consultant.": "Trop de fichiers ont été envoyés avec ce lien. Contactez votre consultant.",
+  "{name} is sending documents": "{name} envoie des documents",
+  "{name} is sending documents and answers through the checklist link for {application}. Open the file to see them: {url}": "{name} envoie des documents et des réponses par le lien de la liste pour {application}. Ouvrez le dossier pour les voir : {url}",
+  "{name} is sending documents and answers through the checklist link for {application}.": "{name} envoie des documents et des réponses par le lien de la liste pour {application}.",
+  "Open the file": "Ouvrir le dossier",
   __patterns: [
     [/^(.+) signed in from a device or place not seen before \((.+) on (.+)\)\.$/, "Connexion de $1 à partir d’un appareil ou d’un lieu jamais vu auparavant ($2 sur $3)."],
     [/^(.+) opened or downloaded (\d+) client documents or packages in the last hour\. That is more than usual\.$/, "$1 a ouvert ou téléchargé $2 documents ou trousses de clients au cours de la dernière heure. C’est plus que d’habitude."],
